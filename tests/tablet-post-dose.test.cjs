@@ -10,7 +10,7 @@ const taOriginal=JSON.stringify(c.taRows),ta=run('balanceProjection(taRows,"ta_p
 assert.ok(Math.abs(ta.current-111.24700394675083)<1e-7);assert.equal(ta.blocked,false);assert.equal(ta.forecast_kind,'conditional');assert.ok(ta.tablet_context);
 assert.ok(ta.points.some(p=>p.event_id==='earlier-acid'));assert.ok(ta.points.some(p=>p.event_id==='acid-actual'));assert.equal(ta.points.some(p=>p.event_id==='trichlor-glb-20261112-1700'),false,'Tablets are not an instantaneous alkalinity dose');
 const taFacts=run('actionContext(taRows).facts.ta_ppm');assert.equal(taFacts.conditional,true);assert.equal(taFacts.kind,'unknown');assert.equal(taFacts.display_estimate,ta.current);
-assert.match(run('chartOverview(balanceProjection(taRows,"ta_ppm"),"ta_ppm",[{v:130,bounded:false}])'),/≈111.2 ppm.*conditional/);
+assert.match(run('chartOverview(balanceProjection(taRows,"ta_ppm"),"ta_ppm",[{v:130,bounded:false}])'),/≈111.2 ppm/);
 assert.equal(run('chartProjectionValue(balanceProjection(taRows,"ta_ppm"),Date.now()+3600000)'),ta.current,'Continue the conditional TA line, without inventing idle drift');
 c.unknownTa=[...c.taRows,{id:'unknown-treatment',type:'chemical_addition',fill_cycle_id:'nov-fill',timestamp:'2026-11-23T18:46:30',product:'Unknown treatment',amount:1,unit:'tsp'}];
 assert.equal(run('balanceProjection(unknownTa,"ta_ppm").current'),null,'Only the recognized continuous tablet source is bypassed; unknown additions still block');
@@ -19,9 +19,9 @@ assert.equal(run('balanceProjection([...taRows,taRetest],"ta_ppm").current'),110
 assert.equal(JSON.stringify(c.taRows),taOriginal);
 assert.equal(p.current,7.4);assert.equal(p.forecast_kind,'conditional');assert.ok(p.tablet_context);assert.equal(p.points[0].kind,'measured_bound');assert.equal(p.points[0].v,8);
 assert.ok(p.points.some(p=>p.event_id==='acid-actual'&&p.v===7.4));
-const overview=run('chartOverview(balanceProjection(rows,"ph"),"ph",[{e:rows[5],v:8,bounded:true}])');assert.match(overview,/≈7.40.*conditional/);assert.doesNotMatch(overview,/Latest sample: 8\+/);
+const overview=run('chartOverview(balanceProjection(rows,"ph"),"ph",[{e:rows[5],v:8,bounded:true}])');assert.match(overview,/≈7.40/);assert.doesNotMatch(overview,/Latest sample: 8\+/);
 const facts=run('actionContext(rows).facts.ph');assert.equal(facts.kind,'unknown');assert.equal(facts.display_estimate,7.4);assert.equal(facts.conditional,true);
-assert.match(run('chartThresholdSummary(balanceProjection(rows,"ph"),"ph")'),/uncertain/);
+assert.match(run('chartThresholdSummary(balanceProjection(rows,"ph"),"ph")'),/Threshold timing unavailable/);
 c.bleachRows=c.rows.filter(e=>e.id!=='acid-actual');
 c.bleachRows.push({id:'bleach-actual',type:'chemical_addition',fill_cycle_id:'nov-fill',timestamp:'2026-11-23T18:46',product:'HDX bleach',strength_percent:7.5,amount:1/3,unit:'cup',calculation:{suggested_amount:.3356,unit:'cup',target_fc_ppm:9}});
 const fc=run('fcProjection(bleachRows)');assert.ok(fc.current>8.8&&fc.current<9);assert.equal(fc.forecast_kind,'conditional');assert.ok(fc.tablet_context);assert.equal(fc.cross,null);

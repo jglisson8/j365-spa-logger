@@ -14,7 +14,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM,VirtualC
   const separate=rows.map(e=>e.id===source.id?{...e,...at(doseAt-2*60000)}:e);separate.push({...source,id:'separate-fc',ph:undefined,ta_ppm:undefined,...at(doseAt-60000)});
   assert.equal(plan(separate)?.status,'dose','Separate usable FC and pH records also support the combined workflow');assert.equal(plan(separate).sample_id,source.id);
   for(const type of ['soak','chemistry','chemical_addition','water_top_off','water_change']){
-   const later={id:'intervening-'+type,type,time_zone:'America/Denver',timestamp:new Date(ready-1000).toISOString(),timestamp_instant:new Date(ready-1000).toISOString()};assert.equal(plan([...rows,later]),null,type+' invalidates queued acid');
+   // Place the confounder strictly after the dose. Wall-clock minus one second
+   // can precede that dose when this test runs just across a minute boundary.
+   const later={id:'intervening-'+type,type,...at(doseAt+1)};assert.equal(plan([...rows,later],products,Math.max(ready,doseAt+2)),null,type+' invalidates queued acid');
   }
   const high=rows.map(e=>e.id===dose.id?{...e,amount:.75}:e);assert.equal(plan(high).status,'check');assert.match(plan(high).message,/FC above 10/);
   assert.equal(plan([...rows,{id:'unknown-time',type:'soak',timestamp:dose.timestamp.slice(0,10),date_precision:'date_only'}]),null,'Unknown-time activity that day cannot be silently ignored');

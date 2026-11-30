@@ -1,1 +1,32 @@
-[]
+[
+  {
+    "source_sha256": "26b4f5afa02b573d97abb7e71267efccfaa5bbad0126db6ce9bc7f5e7bea5d9e",
+    "scenario": "tablet-rounded-acid-and-earlier-ta-anchor",
+    "parameter": "fc_ppm",
+    "reason": "Display-only removal of repeated conditional suffixes from Home and chart summaries. FC remains 4.990710991298532 ppm with the identical conditional model classification, dose anchors and calibration exclusions. Active-release limitation remains visible; removed dispensers receive no ongoing-release warning."
+  },
+  {
+    "source_sha256": "26b4f5afa02b573d97abb7e71267efccfaa5bbad0126db6ce9bc7f5e7bea5d9e",
+    "scenario": "tablet-rounded-acid-and-earlier-ta-anchor",
+    "parameter": "ph",
+    "reason": "Requested concise approximate-value presentation only: pH stays 7.4, bounded starting evidence and actual 2-tbsp dose remain untouched, and conditional calibration guards remain. Tablet-acidity context moves to Model details instead of repeating beside the numeric estimate."
+  },
+  {
+    "source_sha256": "26b4f5afa02b573d97abb7e71267efccfaa5bbad0126db6ce9bc7f5e7bea5d9e",
+    "scenario": "tablet-rounded-acid-and-earlier-ta-anchor",
+    "parameter": "ta_ppm",
+    "reason": "Only Home and chart wording changes: TA is still 111.24700394675084 ppm from the original baseline and both actual acid doses. The model remains conditional and excludes tablet acidity; the accessible explanation replaces repetitive conditional labels."
+  },
+  {
+    "source_sha256": "26b4f5afa02b573d97abb7e71267efccfaa5bbad0126db6ce9bc7f5e7bea5d9e",
+    "scenario": "tablet-rounded-bleach",
+    "parameter": "fc_ppm",
+    "reason": "FC remains 8.96035177603807 ppm based on the actual rounded bleach dose. Removing redundant conditional text does not restore a threshold crossing or train bleach calibration. The ended dispenser has no active-release warning; past overlap remains documented in Model details."
+  },
+  {
+    "source_sha256": "26b4f5afa02b573d97abb7e71267efccfaa5bbad0126db6ce9bc7f5e7bea5d9e",
+    "scenario": "tablet-rounded-bleach",
+    "parameter": "ta_ppm",
+    "reason": "TA remains 118.7482023680505 ppm with identical history and conditional model classification. Only redundant Home/chart suffixes are removed; estimate symbols and accessible tablet-period context are retained."
+  }
+]

@@ -95,6 +95,12 @@ function tabletBalanceProjection(events,key,now){
 function confirmedTabletEvent(fill,createdAt=new Date().toISOString()){
  return {id:'trichlor-glb-20261112-1700',schema_version:2,app_version:APP_VERSION,type:'chemical_addition',timestamp:'2026-11-12T17:00:00-07:00',timestamp_instant:'2026-11-13T00:00:00.000Z',time_zone:'America/Denver',utc_offset_minutes:-420,created_at:createdAt,fill_cycle_id:fill,timestamp_approximate:true,product:'GLB 1-inch trichlor tablets',amount:4,unit:'tablets',tablet_dispenser:{schema_version:1,action:'start',method:'floating_dispenser',tablet_mass_g:null,available_chlorine_percent:90,purity_percent:99,label_url:TABLET_LABEL_URL,bleach_ends_dispensing:true,confirmed_active_at:'2026-11-23'},notes:'Owner-confirmed: four tablets added at approximately 5 PM MST November 12; no replacements. Still dissolving November 23. Count is not a dissolved dose. Subsequent liquid bleach ends dispensing by owner assumption.'};
 }
+function tabletCyaTrendMarkup(inventory){
+ if(!inventory.range)return '';
+ const capacity=inventory.capacity_scenario;
+ const summary=inventory.inventory_allowance?'CYA ≈'+inventory.value.toFixed(1)+' ppm · includes full tablet load.':inventory.range[1]!=null?'CYA ≈'+inventory.range.map(v=>v.toFixed(1)).join('–')+' ppm.':'CYA ≥'+inventory.known_minimum.toFixed(1)+' ppm.';
+ return '<p>'+summary+'</p><details><summary>Calculation details</summary><p>'+(capacity?'Dichlor + ≈'+capacity.tablet_cya_ppm.toFixed(1)+' ppm from the full tablet load. '+esc(capacity.mass_basis)+'. ':'')+'This is a chemical inventory estimate, not a CYA test or a tablet-release schedule.</p><p>Recorded minimum: '+inventory.known_minimum.toFixed(1)+' ppm. The full-load allowance does not slow the FC decay model; tablet-period readings stay out of bleach and normal-decay calibration.</p></details>';
+}
 function setupTabletTracking(){
  if(typeof window==='undefined'||!document.querySelector||guestPage())return;
  const box=document.createElement('details');box.id='tabletTracking';box.className='panel';
@@ -114,7 +120,7 @@ function setupTabletTracking(){
   const events=activeEvents(),now=Date.now(),windows=tabletWindows(events).filter(w=>w.start<=now),chosen=$('tabletSession').value;
   const inventory=calculatedCya(events,localNow()),capacity=inventory.capacity_scenario;
   cyaPanel.hidden=!inventory.range;
-  $('tabletCyaDetails').innerHTML=inventory.range?(inventory.inventory_allowance?'<p>CYA ≈'+inventory.value.toFixed(1)+' ppm · full tablet-load allowance.</p><p>For CYA planning, count the whole load; this does not claim it has all dissolved or credit FC instantly.</p>':'')+'<p>Known CYA ≥'+inventory.known_minimum.toFixed(1)+' ppm. Current tablet contribution is not measured.</p>'+(capacity?'<p>If the entire load dissolves: CYA ≈'+capacity.full_dissolution_cya_ppm.toFixed(1)+' ppm, including ≈'+capacity.tablet_cya_ppm.toFixed(1)+' ppm from tablets. '+esc(capacity.mass_basis)+'.</p>'+(capacity.fraction_to_target>0&&capacity.fraction_to_target<1?'<p>Your '+capacity.target_cya_ppm+' ppm target corresponds to ≈'+Math.round(capacity.fraction_to_target*100)+'% of that load dissolving—not elapsed time.</p>':''):'')+'<p class="help">No time-based dissolution curve is assumed. The full-load allowance is not used to assume slower FC decay. FC samples during dispensing do not train bleach response or ordinary decay. The conditional FC curve excludes additional tablet release.</p>':'';
+  $('tabletCyaDetails').innerHTML=tabletCyaTrendMarkup(inventory);
   $('tabletSession').innerHTML=windows.map(w=>'<option value="'+esc(w.event.id)+'">'+esc(w.event.product)+' · '+esc(w.event.timestamp.slice(0,10))+'</option>').join('');
   if(windows.some(w=>w.event.id===chosen))$('tabletSession').value=chosen;
   $('tabletStatus').innerHTML=windows.length?windows.map(w=>'<p>'+esc(w.event.amount+' tablets · '+w.status)+(w.end_assumed?' · assumed at bleach addition':'')+' · '+(w.event.tablet_dispenser?.tablet_mass_g?'tablet weight recorded':'tablet weight unknown')+'</p>').join(''):'<p>No tablet loads recorded.</p>';
