@@ -13,8 +13,8 @@ const results=journeys.map(journey=>{
  return {...current,changes};
 });
 const missingReviews=unreviewedChanges(results,JSON.parse(fs.readFileSync(path.join(root,'qa/forecast-change-reviews.json'))),fingerprint);
-const report={schema_version:1,created_at:new Date().toISOString(),source_sha256:fingerprint,candidate:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),baseline:oldHtml?baseline:null,note:'Synthetic data only. Passing contracts do not prove chemical accuracy. Forecast changes require review; never regenerate expectations merely to make tests pass.',unreviewed:missingReviews,results};
+const report={schema_version:2,created_at:new Date().toISOString(),source_sha256:fingerprint,candidate:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),baseline:oldHtml?baseline:null,note:'Synthetic data only. Fixed future grids and event/support boundaries use one as-of projection without future information. Passing contracts do not prove chemical accuracy. Forecast changes require review; never regenerate expectations merely to make tests pass.',unreviewed:missingReviews,results};
 fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify(report,null,2)+'\n');
 console.log('PASS: '+results.length+' acceptance journeys; '+results.length*3+' parameter checks. Report: artifacts/forecast-qa.json');
-for(const r of results)for(const change of r.changes)console.log('REVIEW forecast delta: '+r.id+' / '+change.parameter+' '+JSON.stringify(change));
+for(const r of results)for(const change of r.changes)console.log('REVIEW forecast delta: '+r.id+' / '+change.parameter+' '+JSON.stringify({before:change.before?.value,after:change.after?.value,changed_fields:[...new Set([...Object.keys(change.before??{}),...Object.keys(change.after??{})])].filter(k=>JSON.stringify(change.before?.[k])!==JSON.stringify(change.after?.[k]))}));
 if(missingReviews.length){console.error('BLOCKED: '+missingReviews.length+' forecast changes need a source-hash-scoped reason in qa/forecast-change-reviews.json. Inspect the report; do not automatically bless the new output.');process.exitCode=1;}

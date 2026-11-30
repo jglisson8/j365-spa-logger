@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),{captureForecast}=require('./qa/forecast-snapshot.cjs'),hour=3600000,now=10*hour;
+const p={t:now-hour,kind:'balance',key:'ph',current:7.4,horizon:now+2*hour,supported_until:now+hour,points:[{t:now-hour,v:7.3},{t:now-1000,v:7.4}],cross:now+hour,range:[now,now+2*hour]};
+const events=[{type:'chemical_addition',timestamp:now-1000},{type:'soak',timestamp:now-600000,duration_minutes:5}];
+const api={time:e=>e.timestamp,value:(_,t)=>t<=p.horizon?7.4+(t-now)/hour*.1:null,band:()=>[7.2,7.6],soakRange:()=>null,taRange:()=>null,fcWindow:()=>null,phWindow:()=>({ready:true,current_band:[7.2,7.6],earliest:now,latest:now+hour}),taWindow:()=>null,threshold:()=> 'fixture crossing',bounds:()=>({lower:7.2,upper:7.8})};
+const snapshot=captureForecast(p,'ph',events,now,api),at=t=>snapshot.samples.find(s=>s.time===t);
+for(const h of [0,1,6,24,72,168,336])assert.ok(at(now+h*hour),'Missing fixed forecast time '+h);
+assert.equal(at(now+hour).value,7.5);assert.equal(at(now+6*hour).availability,'unavailable');
+for(const t of [now-1000,now-600000,now-300000,p.horizon,p.supported_until])for(const d of [-1,0,1])assert.ok(at(t+d),'Missing exact activity/support boundary');
+assert.equal(snapshot.uncertainty.ready,true);assert.deepEqual(snapshot.threshold.limits,{lower:7.2,upper:7.8});
+const crossing=captureForecast(p,'ph',events,now,{...api,bounds:()=>({lower:7.2,upper:7.45})}).threshold.curve_crossings.upper;
+assert.equal(crossing.state,'crossing');assert.ok(Math.abs(crossing.time-(now+.5*hour))<1,'Crossings must be numeric, not only rounded user-facing text');
+assert.throws(()=>captureForecast(p,'ph',events,now,{...api,value:()=>NaN}),/Non-finite/);
+assert.throws(()=>captureForecast(p,'ph',events,now,{...api,value:()=>Infinity}),/Non-finite/);
+console.log('PASS: fixed future grid, dose/soak/mixing/support edges, bands, threshold metadata and hard rejection of non-finite curves');

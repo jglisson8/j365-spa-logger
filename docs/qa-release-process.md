@@ -18,7 +18,8 @@ commands did not establish that the whole user-visible workflow was correct.
    source sample. Unsupported values must never be invented just to pass.
 4. Before/after forecast report against the last successfully deployed commit
    (or PR base). A failed intermediate push is never the production baseline. Changed
-   values, availability, Home estimates or history visibility require a written
+   values, availability, Home estimates, history, future trajectories, threshold
+   crossings and uncertainty ranges require a written
    reason scoped to the exact index.html SHA-256. Passing tests do not substitute
    for explaining a changed result. Independent expected ranges still apply;
    an explanation cannot override a failed acceptance contract.
@@ -33,6 +34,38 @@ The canary suite deliberately injects the prior failure classes in memory and
 requires the gate to reject them. This protects against tests that accidentally
 stop checking the very behavior they were added to cover.
 
+## Phase 1: stronger contracts without changing the live app
+
+The replay report captures each existing as-of projection at now, +1h, +6h,
++24h, +72h, +7d and +14d. It also samples immediately before, at and after
+model anchors, logged doses, soaks/mixing, support boundaries and model limits.
+It never refits using future observations. Existing uncertainty estimators use
+the fixed projection and projected value at future checkpoints, not fabricated
+future measurements. Missing values, bounds and non-crossing times remain
+distinct; non-finite curve values fail. Curve/range/domain mutations that leave
+the current value unchanged must still be detected. Parameter removal also fails.
+
+All active generators require unique, correctly ordered marker blocks and
+exactly one occurrence of every Worker injection hook and offline version token.
+Missing/duplicate markers cannot silently pass even when generated text looks
+unchanged. Mutation tests exercise the real builders in memory, without writes.
+
+The nine supported acceptance journeys compare owner, Worker-redacted guest and
+preview FC/pH/TA/CYA results with aligned settings, including future curves.
+They do not establish that every guest event shape is already correct.
+
+Five existing failures from the review remain explicitly recorded in
+qa/known-issues.json for phases 2–6: overlapping sync, guest aeration/lifecycle
+inputs, corrupted-history handling, repeated framework building, and overwritten
+forecast status. These are NOT passing feature contracts or skipped tests.
+Deterministic reproducers must match the exact acknowledged observations; a
+changed/worse result fails. A resolved issue also fails until its allowance is
+removed, promoting the reproducer to a mandatory passing contract. Never edit
+the registry simply to bless a newly failing observation. The Actions summary
+and artifacts list these outstanding failures separately from passing release gates.
+Performance is tracked with deterministic build counts, not a flaky wall-clock
+budget. The numerical/model implementation and production records are unchanged.
+
 ## Local commands
 
 Install development dependencies with npm ci, then install official browsers
@@ -40,7 +73,8 @@ using npx playwright install chromium webkit. A temporary browser location can
 be selected with PLAYWRIGHT_BROWSERS_PATH.
 
 Run QA_BASE_REF=<starting-commit-sha> npm run qa. Read the ignored local
-artifacts/forecast-qa.json and artifacts/browser screenshots. With no baseline,
+artifacts/forecast-qa.json, artifacts/known-issues.json and artifacts/browser
+screenshots. With no baseline,
 the report explicitly says no comparison was performed; CI resolves the last
 successful deployment automatically and requires a supplied fallback SHA if
 there is no deployment history. Do not describe a no-baseline report as a

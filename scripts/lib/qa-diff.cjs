@@ -1,8 +1,10 @@
 function forecastDiff(before,current){
+ const {normalize}=require('../../tests/qa/forecast-snapshot.cjs');
  const changes=[];
- for(const key of Object.keys(current.parameters)){
-  const a=before.parameters[key],b=current.parameters[key];
-  if(a.current!==b.current||a.kind!==b.kind||a.home_value!==b.home_value||a.home_text!==b.home_text||a.chart_summary!==b.chart_summary||a.history_visible!==b.history_visible)changes.push({parameter:key,before:{value:a.current,kind:a.kind,home:a.home_value,home_text:a.home_text,chart_summary:a.chart_summary,history:a.history_visible},after:{value:b.current,kind:b.kind,home:b.home_value,home_text:b.home_text,chart_summary:b.chart_summary,history:b.history_visible}});
+ const projection=p=>p?normalize({value:p.current,kind:p.kind,home:p.home_value,home_text:p.home_text,chart_summary:p.chart_summary,history:p.history_visible,points:p.points,theoretical:p.theoretical,forecast:p.forecast}):null;
+ for(const key of new Set([...Object.keys(before.parameters),...Object.keys(current.parameters)])){
+  const a=projection(before.parameters[key]),b=projection(current.parameters[key]);
+  if(JSON.stringify(a)!==JSON.stringify(b))changes.push({parameter:key,before:a,after:b});
  }
  if(JSON.stringify(before.cya)!==JSON.stringify(current.cya))changes.push({parameter:'cya_ppm',before:before.cya??null,after:current.cya??null});
  return changes;

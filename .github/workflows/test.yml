@@ -38,8 +38,13 @@ jobs:
         if: always()
         with:
           name: forecast-review-report
-          path: artifacts/forecast-qa.json
+          path: |
+            artifacts/forecast-qa.json
+            artifacts/known-issues.json
           if-no-files-found: ignore
+      - name: Summarize coverage and explicitly tracked failures
+        if: always()
+        run: node scripts/report-qa-summary.cjs
   mobile-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15

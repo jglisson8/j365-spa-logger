@@ -1,5 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{JSDOM,VirtualConsole}=require('jsdom');
 const root=path.join(__dirname,'../..');
+const {captureForecast}=require('./forecast-snapshot.cjs');
 function replay(journey,html=fs.readFileSync(path.join(root,'index.html'),'utf8'),verify=true){
  const now=Date.parse(journey.now),errors=[],requests=[],original=JSON.stringify(journey.events),virtualConsole=new VirtualConsole();
  virtualConsole.on('jsdomError',e=>errors.push(e.message));
@@ -21,6 +22,8 @@ function replay(journey,html=fs.readFileSync(path.join(root,'index.html'),'utf8'
    const displayed=Number.isFinite(facts.display_estimate)?facts.display_estimate:Number.isFinite(facts.value)&&facts.kind!=='unknown'?facts.value:null;
    const name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key],homeText=[...w.document.querySelectorAll('.current-estimates .estimate-value')].map(n=>n.textContent).find(t=>t.startsWith(name+':'))??'';
    const record={current:Number.isFinite(p.current)?p.current:null,kind:p.forecast_kind??p.kind??'unsupported',conditional:!!p.tablet_context,status:p.status??'',home_value:displayed,home_text:homeText,chart_summary:summary,history_visible:!!svg,points:(p.points??[]).map(x=>({time:x.t,value:Number.isFinite(x.v)?x.v:null,kind:x.kind??null,event_id:x.event_id??null})),theoretical:(p.theoretical_doses??[]).map(x=>({value:x.v,delta:x.delta_ppm})),reason:p.interruption?.reason??p.status??''};
+   const api=run('({time:modelTime,value:chartProjectionValue,band:historicalForecastBand,soakRange:phSoakRange,taRange:taSourceRangeAt,fcWindow:fcUncertainty,phWindow:phUncertainty,taWindow:taUncertainty,threshold:chartThresholdSummary,bounds:chartBounds})');
+   record.forecast=captureForecast(p,key,journey.events,now,api);
    report.parameters[key]=record;
    if(!verify)continue;
    const expected=journey.expected[key],prefix=journey.id+' / '+key;

@@ -26,7 +26,15 @@ npm ci
 npm test
 ```
 
-The locked jsdom dependency is development-only. The test runner checks generated time helpers, chemistry regressions, four runtime timezones, offline configuration conflicts, prospective forecasts and browser/UI interactions. It makes no live private-data writes. GitHub Actions runs the same command on pushes and pull requests; the separate Pages deployment is not evidence that regression tests passed.
+Development dependencies are not shipped to the app. For release QA, run
+`QA_BASE_REF=<starting-commit-sha> npm run qa` after installing Chromium/WebKit
+with `npx playwright install chromium webkit`. GitHub Pages publishing depends
+on the full model/replay gate and both mobile-browser jobs, not an independent
+main-branch deployment. Future curves, crossings, bands and build markers are
+checked. Existing review findings remain visibly tracked failures for later
+phases, not passing features. See [release QA](docs/qa-release-process.md) for
+the reports, known-issue promotion rules and limits. Tests use synthetic records
+and make no live private-data writes.
 
 The canonical timezone helper is `src/spa-time.js`. After editing it, run `npm run build:time` to update its marked inline copy in `index.html`, then `npm test`. The single-file production bundle deliberately avoids new asset/module requirements in the Worker.
 

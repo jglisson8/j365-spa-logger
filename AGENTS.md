@@ -28,6 +28,15 @@ For every runtime change:
    branch publishing to bypass a failure. After deployment, run npm run
    verify:live and report the verified version, tests, and remaining limits.
 
+The release comparison includes future curves, event boundaries, threshold
+times, ranges and unavailable/model-limit states, not just the current value.
+Generators must reject missing/duplicate/reversed markers and injection hooks.
+Existing phase-2–6 findings are explicit known failures in qa/known-issues.json,
+not skipped or passing features. Never update those observations to bless a
+regression. When fixing one, remove its allowance and promote the reproducer
+to a mandatory passing contract. Inspect artifacts/known-issues.json alongside
+the forecast report; do not claim all app behavior is correct because CI is green.
+
 No change can guarantee chemical accuracy or future prediction precision.
 Unsupported chemistry needs a specific reason while preserving sample history.
 Conditional estimates must remain distinct from measurements and must not
