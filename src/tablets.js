@@ -71,7 +71,7 @@ function tabletCyaInventory(events,ts,phase,base){
  if(!uncertain&&minimum===base.value)return base;
  if(!uncertain)return {...base,value:minimum,band:base.issues.length?null:Math.floor(minimum/5)*5,source:'Dichlor + recorded trichlor dissolution'};
  const capacity=tabletCapacityScenario(events,ts,phase,base.value),allowance=capacity?.full_dissolution_cya_ppm;
- return {...base,value:Number.isFinite(allowance)?allowance:null,band:null,inventory_allowance:Number.isFinite(allowance),estimate_kind:'full_load_cya_allowance',known_minimum:minimum,range:[minimum,maximum],capacity_scenario:capacity,source:Number.isFinite(allowance)?'Dichlor + full tablet-load CYA allowance':'Dichlor + uncertain trichlor dissolution',issues:[...base.issues,'Full-load CYA allowance is not confirmed dissolved CYA; do not use it to assume slower FC decay or validated buffer chemistry.']};
+ return {...base,value:Number.isFinite(allowance)?allowance:null,band:null,inventory_allowance:Number.isFinite(allowance),ph_scenario_usable:Number.isFinite(allowance)&&base.issues.length===0,estimate_kind:'full_load_cya_allowance',known_minimum:minimum,range:[minimum,maximum],capacity_scenario:capacity,source:Number.isFinite(allowance)?'Dichlor + full tablet-load CYA allowance':'Dichlor + uncertain trichlor dissolution',issues:[...base.issues,'Full-load CYA allowance is not confirmed dissolved CYA; do not use it to assume slower FC decay or validated buffer chemistry.']};
 }
 function tabletFcProjection(events,now){
  const fill=fillAtTime(events,new Date(now).toISOString()),sample=events.filter(e=>e.type==='chemistry'&&!e.historical&&Number.isFinite(e.fc_ppm)&&modelTime(e)<=now&&effectiveModelFill(e,events)===fill).sort(timelineOrder).at(-1);
@@ -90,7 +90,7 @@ function tabletBalanceProjection(events,key,now){
  const context=tabletContext(events,now,p.t??now);
  if(!context||!['ph','ta_ppm'].includes(key))return p;
  const result={...p,tablet_context:context,forecast_kind:'conditional',scenario_current:p.current??null,status:'Conditional '+(key==='ph'?'pH':'TA')+' estimate includes actual logged adjustments. Additional trichlor acidity is not included; it does not erase the expected acid effect. Confirm with a test before another adjustment.'};
- delete result.ph_model_limit;return result;
+ return result;
 }
 function confirmedTabletEvent(fill,createdAt=new Date().toISOString()){
  return {id:'trichlor-glb-20261112-1700',schema_version:2,app_version:APP_VERSION,type:'chemical_addition',timestamp:'2026-11-12T17:00:00-07:00',timestamp_instant:'2026-11-13T00:00:00.000Z',time_zone:'America/Denver',utc_offset_minutes:-420,created_at:createdAt,fill_cycle_id:fill,timestamp_approximate:true,product:'GLB 1-inch trichlor tablets',amount:4,unit:'tablets',tablet_dispenser:{schema_version:1,action:'start',method:'floating_dispenser',tablet_mass_g:null,available_chlorine_percent:90,purity_percent:99,label_url:TABLET_LABEL_URL,bleach_ends_dispensing:true,confirmed_active_at:'2026-11-23'},notes:'Owner-confirmed: four tablets added at approximately 5 PM MST November 12; no replacements. Still dissolving November 23. Count is not a dissolved dose. Subsequent liquid bleach ends dispensing by owner assumption.'};

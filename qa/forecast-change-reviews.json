@@ -28,5 +28,23 @@
     "scenario": "tablet-rounded-bleach",
     "parameter": "ta_ppm",
     "reason": "TA remains 118.7482023680505 ppm with identical history and conditional model classification. Only redundant Home/chart suffixes are removed; estimate symbols and accessible tablet-period context are retained."
+  },
+  {
+    "source_sha256": "84d37429ec67fcde9226b37e3667819aed482ee68fc9702fa28c2b15d748b9c5",
+    "scenario": "ended-tablets-ph-retains-rise",
+    "parameter": "ph",
+    "reason": "Fix the reproduced flatline: allow the nominal full-load CYA only in forecast equilibrium, and transfer independently fitted earlier-fill CO2-loss rates after the bounded sample's Taylor endpoint. Synthetic pH now rises from the unchanged 7.4 acid endpoint to 7.84854 after logged mixing and aeration, within the independent upward-response range. Original bounds, records, clean calibration exclusions, FC and TA are unchanged."
+  },
+  {
+    "source_sha256": "84d37429ec67fcde9226b37e3667819aed482ee68fc9702fa28c2b15d748b9c5",
+    "scenario": "tablet-rounded-acid-and-earlier-ta-anchor",
+    "parameter": "ph",
+    "reason": "The actual rounded acid dose still anchors its calculated endpoint at 7.4. Restoring equilibrium with the estimated CYA buffer allows the existing fitted idle/mixing rate to act for the following minute, producing 7.400186 rather than an artificial exact hold. The measured starting bound and dose quantity are not changed, and confidence calibration remains excluded."
+  },
+  {
+    "source_sha256": "84d37429ec67fcde9226b37e3667819aed482ee68fc9702fa28c2b15d748b9c5",
+    "scenario": "post-dose-measurements-reset-all-parameters",
+    "parameter": "ph",
+    "reason": "The new measured pH still resets the anchor to exactly 7.3 at sample time. Forecast-only use of the full-load CYA restores the already fitted gas-loss rate for the following minute, giving 7.30015488; Home correctly retains the fresh measured 7.3. No change to FC, TA, source measurements or calibration eligibility."
   }
 ]

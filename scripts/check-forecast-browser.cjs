@@ -41,6 +41,7 @@ fs.mkdirSync(out,{recursive:true});
      await page.waitForFunction(()=>document.querySelector('#expandedChart svg')?.getBoundingClientRect().height>=100);
      await page.waitForFunction(()=>{const svg=document.querySelector('#expandedChart svg');if(!svg)return false;const r=svg.getBoundingClientRect(),v=svg.viewBox.baseVal;return v.height>0&&r.height>0&&Math.abs((v.width/v.height)/(r.width/r.height)-1)<.2;});
      if(journey.id==='tablet-rounded-acid-and-earlier-ta-anchor')await page.screenshot({path:path.join(out,name+'-'+key+'-landscape.png')});
+     if(journey.id==='ended-tablets-ph-retains-rise'&&key==='ph')await page.screenshot({path:path.join(out,name+'-tablet-ph-drift-landscape.png')});
      await page.locator('#closeChart').click();await page.locator('#chartViewer').waitFor({state:'hidden'});await page.waitForFunction(()=>history.state?.spaDialog!=='chartViewer');await page.setViewportSize({width:393,height:852});
     }
     await page.reload();assert.equal(await page.evaluate(()=>JSON.stringify(read())),stored,name+' '+journey.id+' reload preserves records');

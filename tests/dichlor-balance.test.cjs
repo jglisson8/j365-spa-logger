@@ -10,12 +10,15 @@ for(const [key,carried] of [['ph',7.5],['ta_ppm',110]]){
  c.key=key;
  const p=run('balanceProjection(rows,key,now)');assert.equal(p.blocked,false);assert.equal(p.current,carried);
  assert.equal(p.unmodeled_dichlor,true);assert.equal(p.points.at(-1).unmodeled_dose,true);
- assert.match(p.assumptions.join(' '),/immediate effect of dichlor on pH and TA is not included/);
+ if(key==='ph')assert.match(p.assumptions.join(' '),/immediate pH effect of dichlor is not included/);
+ else assert.doesNotMatch(p.assumptions.join(' '),/dichlor/i,'TA must not repeat the pH caveat');
  assert.equal(run('actionContext(rows,now).facts[key].display_estimate'),carried);
  assert.equal(run('actionContext(rows,now).facts[key].kind'),'unknown','Do not base treatment on an unmodeled immediate effect');
  element('trendWindow').value='14';run('renderCharts(rows,{key})');
  const html=element('trendCharts').innerHTML;
- assert.match(html,/data-chart-trend="balance"/);assert.match(html,/immediate effect of dichlor/);
+ assert.match(html,/data-chart-trend="balance"/);
+ if(key==='ph')assert.match(html,/immediate pH effect of dichlor/);
+ else {assert.doesNotMatch(run('chartOverview(balanceProjection(rows,key,now),key,[],now)'),/dichlor/i);assert.doesNotMatch(run('chartModelDetails(balanceProjection(rows,key,now),key,1)'),/immediate .*dichlor/i);}
  assert.doesNotMatch(html,/data-post-dose-estimate="dose-first"/);
  assert.match(html,/data-trend-marker="chemical_addition"/);
 }

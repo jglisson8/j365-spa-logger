@@ -11,7 +11,7 @@ commands did not establish that the whole user-visible workflow was correct.
 
 1. Generated app/offline files and Worker source must match their authored files.
 2. The complete existing model, sync, guest, inventory and UI regression suite.
-3. Eight synthetic acceptance journeys, each checking all three forecast
+3. Synthetic acceptance journeys, each checking all three forecast
    parameters, Home/API/chart consistency, immutable stored events, expected
    unsupported states and visible measured history. Measured baselines on Home
    are allowed to differ from a newer forecast, but must match their actual
