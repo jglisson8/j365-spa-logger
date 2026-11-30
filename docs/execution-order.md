@@ -16,6 +16,15 @@ The final `save` enters these wrappers, outermost first:
 
 The former feature wrapper called render a second time after core save. It was removed; `save-pipeline.test.cjs` proves one synchronous full render and no success/render after failed persistence. A later weather-note save remains a legitimate separate event/render, not a duplicate measurement.
 
+Owner event upload is now owned by src/event-sync.js. The two superseded inline
+syncMonth implementations and the busy-return syncMonths implementation were
+removed. Save persists records first, then queues months; overlapping callers
+join one drain. A final render is followed by another queue check before the
+drain closes. Acknowledgements refer only to the submitted/read-back snapshot.
+renderBackup delegates the compact status to updateEventSyncState so another
+wrapper cannot claim Synced while the queue or unacknowledged records remain.
+Guest mode still replaces owner write entry points with its restricted workflow.
+
 Full-refill handling deliberately uses `save(..., false)` and then synchronizes config and months after staging its fill pointer. Dose calculator confirmation stages a draft only; it never calls save by itself. No recommendations are automatically recorded.
 
 ## Render pipeline

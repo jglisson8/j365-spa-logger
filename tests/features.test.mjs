@@ -23,7 +23,7 @@ assert.equal(run('merge([original],[original]).length'),1);
 assert.equal(run("merge([original],[{...original,id:'another-record'}]).length"),2);
 assert.throws(()=>run('merge([original],[{...original,ph:8}])'),/Conflicting/);
 let uploads=[];
-context.mockApi=async(path,opts)=>{if(!opts)return {sha:'old-sha',document:{schema_version:2,year_month:'2026-10',events:[]}};uploads.push(JSON.parse(opts.body));return {sha:'new-sha'}};
+context.mockApi=async(path,opts)=>{if(!opts?.method||opts.method==='GET')return {sha:'old-sha',document:{schema_version:2,year_month:'2026-10',events:[]}};uploads.push(JSON.parse(opts.body));return {ok:true,sha:'new-sha'}};
 run("api=mockApi;session={csrf:'test'}");
 await run("syncMonth('2026-10')");
 assert.equal(uploads.length,1);

@@ -27,10 +27,13 @@ fs.mkdirSync(out,{recursive:true});
      if(expected.range)assert.ok(model.value>=expected.range[0]&&model.value<=expected.range[1],name+' '+journey.id+' '+key+' expected range');
      if(Number.isFinite(model.value))assert.ok(Number.isFinite(model.display)&&model.home.includes(model.display.toFixed(key==='ta_ppm'?0:1)),name+' '+journey.id+' '+key+' actual Home readout');
     }
-    await page.locator('[data-tab="trends"]').click();
+    // This is a touch/mobile journey. WebKit's emulated mouse hit-test can
+    // reject the fixed navigation even on the published baseline; a real tap
+    // still checks visibility, stability and hit-targets (no forced action).
+    await page.locator('[data-tab="trends"]').tap();
     for(const key of ['fc_ppm','ph','ta_ppm']){
      const button=page.locator('[data-expand-chart="'+key+'"]');if(!await button.count())continue;
-     await button.click();await page.locator('#chartViewer').waitFor({state:'visible'});
+     await button.tap();await page.locator('#chartViewer').waitFor({state:'visible'});
      await page.waitForFunction(()=>history.state?.spaDialog==='chartViewer');
      const svg=page.locator('#expandedChart svg').first();await svg.waitFor({state:'visible'});
      assert.doesNotMatch(await svg.evaluate(n=>n.outerHTML),/NaN|Infinity|undefined/,name+' '+journey.id+' finite chart');
@@ -42,7 +45,7 @@ fs.mkdirSync(out,{recursive:true});
      await page.waitForFunction(()=>{const svg=document.querySelector('#expandedChart svg');if(!svg)return false;const r=svg.getBoundingClientRect(),v=svg.viewBox.baseVal;return v.height>0&&r.height>0&&Math.abs((v.width/v.height)/(r.width/r.height)-1)<.2;});
      if(journey.id==='tablet-rounded-acid-and-earlier-ta-anchor')await page.screenshot({path:path.join(out,name+'-'+key+'-landscape.png')});
      if(journey.id==='ended-tablets-ph-retains-rise'&&key==='ph')await page.screenshot({path:path.join(out,name+'-tablet-ph-drift-landscape.png')});
-     await page.locator('#closeChart').click();await page.locator('#chartViewer').waitFor({state:'hidden'});await page.waitForFunction(()=>history.state?.spaDialog!=='chartViewer');await page.setViewportSize({width:393,height:852});
+     await page.locator('#closeChart').tap();await page.locator('#chartViewer').waitFor({state:'hidden'});await page.waitForFunction(()=>history.state?.spaDialog!=='chartViewer');await page.setViewportSize({width:393,height:852});
     }
     await page.reload();assert.equal(await page.evaluate(()=>JSON.stringify(read())),stored,name+' '+journey.id+' reload preserves records');
     assert.deepEqual(errors,[],name+' '+journey.id+' browser errors');assert.deepEqual(writes,[],name+' no writes');assert.deepEqual(unexpected,[],name+' no external requests');

@@ -146,7 +146,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.76.5',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.76.6',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 const CHART_BOUNDS={fc_ppm:{lower:1,upper:10,ids:['fcMinimum','fcUpperThreshold']},ph:{lower:7.2,upper:7.8,ids:['phLowerThreshold','phUpperThreshold']},ta_ppm:{lower:100,upper:150,ids:['taLowerThreshold','taUpperThreshold']},ch_ppm:{lower:150,upper:250,ids:['chLowerThreshold','chUpperThreshold']}};
 function chartBounds(key){const b=CHART_BOUNDS[key];return {lower:num($(b.ids[0])?.value)??b.lower,upper:num($(b.ids[1])?.value)??b.upper}}
 const VOLUME_GAL=395,BLEACH_PPM_PER_FLOZ=1.49;
@@ -307,10 +307,8 @@ $('maintenanceForm').onsubmit=async e=>{
   form.reset();fillNow();maintenanceUI();
 };
 
-async function api(path,options={}){const r=await fetch(path,options),body=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(body.error||`Request failed: ${r.status}`),{status:r.status,body});return body}
-async function connect(){if(guestPage())return connectGuest();try{session=await api('/api/me');if(session.role==='guest'){location.href='/guest';return;}$('identity').textContent=`Connected as ${session.user}`;$('syncState').textContent='Ready';$('syncState').className='ok';const remote=await api('/api/config');if(configPending&&config)await syncConfig();else{configBaseline=configClone(remote.config);config=applyPendingConfig(remote.config);writeConfigState(config,false)}if(hasServicePatch())await syncServiceSettings();if(hasProductPatch())await syncProductLibrary();const archived=await api('/api/months').catch(e=>{if(e.status===404)return {months:[]};throw e});await syncMonths([...new Set([...(archived.months||[]),localNow().slice(0,7),...read().map(e=>e.timestamp.slice(0,7))])])}catch(e){$('identity').innerHTML=location.hostname.endsWith('workers.dev')?'<a href="/auth/start">Sign in with GitHub</a>':'Open this app through the secure Worker URL to sync';$('syncState').textContent='Local only';$('syncState').className='warn'}}
-async function syncMonth(month,retry=true){const remote=await api(`/api/events?month=${month}`),local=read().filter(e=>e.timestamp.startsWith(month)),events=merge(remote.document.events,local),changed=JSON.stringify(events)!==JSON.stringify(remote.document.events);if(changed){try{await api(`/api/events?month=${month}`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify({sha:remote.sha,document:{schema_version:2,year_month:month,events}})})}catch(e){if(e.status===409&&retry)return syncMonth(month,false);throw e}}write(merge(read(),remote.document.events));return events.length}
-async function syncMonths(months){if(!session||syncing)return;syncing=true;$('syncState').textContent='Syncing…';try{for(const month of months.sort())await syncMonth(month);render();$('syncState').textContent=configPending||hasServicePatch()||hasProductPatch()?'Sync pending':'Synced';$('syncState').className=configPending||hasServicePatch()||hasProductPatch()?'warn':'ok'}catch(e){$('syncState').textContent='Sync pending';$('syncState').className='warn';console.error(e)}finally{syncing=false}}
+async function api(path,options={}){const r=await fetch(path,options),body=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(body.error||`Request failed: ${r.status}`),{status:r.status,body,retryAfter:r.headers?.get?.('Retry-After')??null});return body}
+async function connect(){if(guestPage())return connectGuest();try{session=await api('/api/me');if(session.role==='guest'){location.href='/guest';return;}$('identity').textContent=`Connected as ${session.user}`;$('syncState').textContent='Ready';$('syncState').className='ok';const remote=await api('/api/config');if(configPending&&config)await syncConfig();else{configBaseline=configClone(remote.config);config=applyPendingConfig(remote.config);writeConfigState(config,false)}if(hasServicePatch())await syncServiceSettings();if(hasProductPatch())await syncProductLibrary();const archived=await api('/api/months').catch(e=>{if(e.status===404)return {months:[]};throw e});await syncMonths([...new Set([...(archived.months||[]),localNow().slice(0,7),...read().map(e=>e.timestamp.slice(0,7))])])}catch(e){eventSyncError=e;if([401,403].includes(e.status))session=null;if(!session)$('identity').innerHTML=location.hostname.endsWith('workers.dev')?'<a href="/auth/start">Sign in with GitHub</a>':'Open this app through the secure Worker URL to sync';updateEventSyncState()}}
 $('syncNow').onclick=connect;
 $('copyLog').onclick=async()=>{const events=read().sort((a,b)=>compareSpa(a,b)),lines=['J-365 SPA LOG v2 | '+events.length+' events',...events.map(e=>`${e.timestamp}|${e.type}|${label(e)}${e.notes?'|'+e.notes:''}`)];try{await navigator.clipboard.writeText(lines.join('\n'));$('toast').textContent='Copied compact log'}catch{alert('Clipboard unavailable')}};
 $('exportJson').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schema_version:2,exported_at:new Date().toISOString(),events:read()},null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=`j365-backup-${localNow().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
@@ -1314,7 +1312,7 @@ $('closeChart').onclick=()=>chartViewer.close();$('applyChartRange').onclick=upd
 for(const [button,scale,shift] of [['chartZoomIn',.5,0],['chartZoomOut',2,0],['chartEarlier',1,-.5],['chartLater',1,.5]])$(button).onclick=()=>{const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start){updateExpandedChart();return}const span=end-start,center=(start+end)/2+span*shift;$('chartStart').value=chartInputTime(center-span*scale/2);$('chartEnd').value=chartInputTime(center+span*scale/2);updateExpandedChart()};
 $('expandedChart').addEventListener('click',e=>{const target=e.target.closest('[data-trend-detail]');if(target)$('expandedChartDetail').textContent=target.dataset.trendDetail});
 enableChartInspection($('trendCharts'));enableChartInspection($('expandedChart'));
-function renderBackup(){const acknowledged=new Set(JSON.parse(localStorage.getItem('j365_backed_up_ids')||'[]')),pending=read().filter(e=>!acknowledged.has(e.id)).length,last=localStorage.getItem('j365_last_backup');$('backupStatus').textContent=`${pending} record(s) awaiting backup${configPending||hasServicePatch()||hasProductPatch()?' · settings awaiting backup':''}. Last successful backup: ${last?new Date(last).toLocaleString(undefined,{timeZone:SpaTime.zone}):'not verified on this device'}.`}
+function renderBackup(){const acknowledged=eventAcknowledgedIds(),pending=read().filter(e=>!acknowledged.has(e.id)).length,last=localStorage.getItem('j365_last_backup');$('backupStatus').textContent=`${pending} record(s) awaiting backup${configPending||hasServicePatch()||hasProductPatch()?' · settings awaiting backup':''}. Last successful backup: ${last?new Date(last).toLocaleString(undefined,{timeZone:SpaTime.zone}):'not verified on this device'}.`}
 function historyOrder(a,b){const rank=e=>e.type==='chemistry'?0:e.type==='chemical_addition'?1:2;return compareSpa(b,a)||rank(b)-rank(a)||String(b.created_at||'').localeCompare(String(a.created_at||''))||b.id.localeCompare(a.id)}
 render=function(){const replaced=new Set(read().map(e=>e.supersedes_event_id).filter(Boolean)),events=historyFilterRows(($('showOriginals').checked?read():activeEvents()).filter(e=>!e.weather_for_event_id)).sort(historyOrder);$('history').innerHTML=events.length?events.slice(0,historyDisplayLimit()).map(e=>`<div class="entry"><small>${esc(e.timestamp.replace('T',' '))}${replaced.has(e.id)?' · superseded':''}</small><strong>${esc(e.type.replaceAll('_',' '))} — ${esc(label(e))}</strong>${e.notes?`<small>${esc(e.notes)}</small>`:''}${e.supersedes_event_id?`<small>Corrected record · ${esc(e.correction_reason)}</small>`:''}${!replaced.has(e.id)&&!e.record_removal?`<button class="secondary" data-edit="${esc(e.id)}">Correct</button>${!(e.type==='water_change'&&e.full)?`<button class="secondary" data-remove-record="${esc(e.id)}">Remove</button>`:''} `:''}${e.record_removal&&!replaced.has(e.id)?`<button class="secondary" data-restore-record="${esc(e.id)}">Restore</button>`:''}</div>`).join(''):'No events yet.';renderExtras()};
 let editingRecord=null;
@@ -1326,7 +1324,6 @@ $('history').addEventListener('click',()=>{const limits={bathers:[1,30,1],durati
 $('editRecordForm').onsubmit=e=>{e.preventDefault();const replacement={...editingRecord,id:id(),app_version:APP_VERSION,created_at:new Date().toISOString(),supersedes_event_id:editingRecord.id,correction_reason:text($('editReason').value,200)};for(const input of $('editFields').querySelectorAll('[data-field]'))replacement[input.dataset.field]=input.dataset.kind==='boolean'?input.checked:input.dataset.kind==='number'?Number(input.value):text(input.value);if(editingRecord.type==='water_change'&&editingRecord.full&&replacement.timestamp!==editingRecord.timestamp){alert('Full refill date corrections need fill reassignment; keep its date unchanged for now.');return}if(replacement.type==='chemistry'&&replacement.ph!=null&&replacement.ph>14){alert('pH must be between 0 and 14.');return}if(replacement.type==='chemical_addition'&&!(replacement.amount>0)){alert('Dose amount must be positive.');return}if(replacement.type==='soak'&&!replacement.historical&&(!Number.isInteger(replacement.bathers)||replacement.bathers<1||!Number.isInteger(replacement.duration_minutes)||replacement.duration_minutes<1||replacement.air_on_minutes>replacement.duration_minutes)){alert('Check bathers, soak duration, and air minutes.');return}if(replacement.timestamp!==editingRecord.timestamp){delete replacement.timestamp_instant;delete replacement.time_zone;delete replacement.utc_offset_minutes;if(replacement.timestamp.includes('T'))Object.assign(replacement,spaEntryMetadata(replacement.timestamp))}replacement.fill_cycle_id=fillAt(replacement.timestamp);save([replacement],'Correction saved');$('recordEditor').close()};
 $('showOriginals').onchange=render;
 $('loadHistoryMonth').onclick=async()=>{const month=$('historyMonth').value;if(!month||!session){alert('Select a month and sign in first.');return}await syncMonths([month])};
-syncMonth=async function(month,retry=true){const remote=await api(`/api/events?month=${month}`),local=read().filter(e=>e.timestamp.startsWith(month)),events=merge(remote.document.events,local);if(JSON.stringify(events)!==JSON.stringify(remote.document.events)){try{await api(`/api/events?month=${month}`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify({sha:remote.sha,document:{schema_version:2,year_month:month,events}})})}catch(e){if(e.status===409&&retry)return syncMonth(month,false);throw e}}write(merge(read(),events));const ids=new Set(JSON.parse(localStorage.getItem('j365_backed_up_ids')||'[]'));for(const e of events)ids.add(e.id);localStorage.setItem('j365_backed_up_ids',JSON.stringify([...ids]));localStorage.setItem('j365_last_backup',new Date().toISOString());renderBackup();return events.length};
 function setupFriendlyUI(){
   document.addEventListener('invalid',e=>{for(let parent=e.target.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true},true);
   const style=document.createElement('style');style.textContent='.tabs{grid-template-columns:repeat(3,1fr);position:sticky;top:0;z-index:2;background:#0d202b;padding:8px 0}.tabs button{padding:10px 3px;font-size:14px}summary{cursor:pointer;font-weight:650;padding:8px 0}h2{font-size:20px}.optional{margin-top:16px;border-top:1px solid #42606e;padding-top:8px}.three .primary{font-size:15px;padding:14px 6px;margin-top:12px}.wizard-actions{display:flex;gap:10px;margin-top:16px}.wizard-actions button{flex:1}#history{max-height:none}.toast{position:sticky;bottom:8px;background:#0d202b;border-radius:8px;padding:8px;z-index:3}.toast:empty{padding:0}';document.head.appendChild(style);
@@ -1346,7 +1343,7 @@ function setupFriendlyUI(){
   back.onclick=()=>{fillStep=Math.max(0,fillStep-1);showStep()};next.onclick=()=>{if(validStep()){fillStep=Math.min(2,fillStep+1);showStep()}};
   const originalMaintenanceUI=maintenanceUI;maintenanceUI=function(){originalMaintenanceUI();showStep()};$('maintenanceActivity').onchange=()=>{fillStep=0;maintenanceUI()};maintenanceUI();
   const originalRender=render;render=function(){originalRender();for(const entry of $('history').querySelectorAll('.entry')){const details=document.createElement('details'),summary=document.createElement('summary'),strong=entry.querySelector('strong');summary.textContent=strong.textContent;strong.remove();details.appendChild(summary);while(entry.firstChild)details.appendChild(entry.firstChild);entry.appendChild(details);const record=activeEvents().find(e=>e.id===entry.querySelector('[data-edit]')?.dataset.edit);if(record){for(const key of ['jet_air_use','air_on_minutes','water_appearance','water_odor','cover_condition','cover_open_minutes','addition_reason','circulation_minutes'])if(record[key]!=null){const line=document.createElement('p');line.className='help';line.textContent=key.replaceAll('_',' ')+': '+String(record[key]).replaceAll('_',' ');details.appendChild(line)}}}const candidates=[],serviceEvents=activeEvents();for(const [activity,name,key,fallback] of SERVICE_TASKS){const last=serviceLast(activity,serviceEvents);if(last)candidates.push({name:serviceTaskName(activity,name,serviceEvents),left:serviceInterval(key,fallback)-daysSince(last.timestamp)})}candidates.sort((a,b)=>a.left-b.left);const next=candidates[0];$('nextService').textContent=next?'Next maintenance: '+next.name+' · '+(next.left<0?Math.abs(next.left)+' days overdue':next.left===0?'due today':'in '+next.left+' days'):'Log maintenance to establish due dates.'};
-  const originalBackup=renderBackup;renderBackup=function(){originalBackup();const acknowledged=new Set(JSON.parse(localStorage.getItem('j365_backed_up_ids')||'[]')),pending=read().filter(e=>!acknowledged.has(e.id)).length;if(!syncing)$('syncState').textContent=pending||configPending||hasServicePatch()||hasProductPatch()?'Saved on phone · backup pending':session?'Backed up':'Saved on phone'};
+  const originalBackup=renderBackup;renderBackup=function(){originalBackup();if(!syncing)updateEventSyncState();};
   setTab('home');
 }
 setupFriendlyUI();
@@ -1716,6 +1713,109 @@ function setupPwa() {
 }
 // END GENERATED PWA CLIENT
 // BEGIN GENERATED APP UI
+// Owner-only, local-first queue. Queue tokens never enter the spa event schema.
+const EVENT_SYNC_QUEUE_KEY='j365_event_sync_queue_v1';
+let eventSyncPromise=null,eventSyncRetryTimer=null,eventSyncRetryCount=0,eventSyncError=null;
+const EVENT_SYNC_RETRY_MS=[5000,15000,60000];
+function eventSyncMonthValid(month){return typeof month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(month);}
+function eventAcknowledgedIds(){const ids=readSyncJSON('j365_backed_up_ids',[]);return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==='string'):[]);}
+function readEventSyncQueue(){
+ const value=readSyncJSON(EVENT_SYNC_QUEUE_KEY,null);
+ return value?.schema_version===1&&value.months&&typeof value.months==='object'&&!Array.isArray(value.months)?Object.fromEntries(Object.entries(value.months).filter(([m,token])=>eventSyncMonthValid(m)&&typeof token==='string'&&token.length>0&&token.length<=128)):{};
+}
+function writeEventSyncQueue(months){localStorage.setItem(EVENT_SYNC_QUEUE_KEY,JSON.stringify({schema_version:1,months}));}
+function unacknowledgedEventMonths(){const ids=eventAcknowledgedIds();return [...new Set(read().filter(e=>!ids.has(e.id)).map(e=>e.timestamp?.slice(0,7)).filter(eventSyncMonthValid))];}
+function eventSyncPending(){return Object.keys(readEventSyncQueue()).length>0||unacknowledgedEventMonths().length>0;}
+function enqueueEventSync(months){
+ if(!Array.isArray(months)||months.some(m=>!eventSyncMonthValid(m)))throw Error('Invalid event sync month');
+ const queue=readEventSyncQueue();for(const month of months)queue[month]=id();
+ for(const month of unacknowledgedEventMonths())if(!queue[month])queue[month]=id();
+ writeEventSyncQueue(queue);return queue;
+}
+function updateEventSyncState(){
+ if(guestPage())return;
+ const pending=eventSyncPending()||configPending||hasServicePatch()||hasProductPatch()||!!eventSyncError;
+ $('syncState').textContent=syncing?'Syncing…':!session?'Local only':pending?'Sync pending':'Synced';
+ $('syncState').className=syncing||!session||pending?'warn':'ok';
+}
+function cancelEventSyncRetry(){if(eventSyncRetryTimer!=null&&typeof clearTimeout==='function')clearTimeout(eventSyncRetryTimer);eventSyncRetryTimer=null;}
+function scheduleEventSyncRetry(error){
+ if(!session||guestPage()||navigator.onLine===false||eventSyncRetryTimer!=null||eventSyncRetryCount>=EVENT_SYNC_RETRY_MS.length)return;
+ if(error?.status&&![408,409,425,429].includes(error.status)&&error.status<500)return;
+ if(error?.name==='QuotaExceededError'||/quota|conflicting versions|invalid sync month/i.test(error?.message??''))return;
+ let delay=EVENT_SYNC_RETRY_MS[eventSyncRetryCount++];
+ if(error?.retryAfter){const seconds=Number(error.retryAfter),until=Number.isFinite(seconds)?seconds*1000:Date.parse(error.retryAfter)-Date.now();if(Number.isFinite(until))delay=Math.max(delay,Math.min(2147483647,until));}
+ eventSyncRetryTimer=setTimeout(()=>{eventSyncRetryTimer=null;void syncMonths([],{automatic:true});},delay);
+}
+async function eventSyncRequest(path,options){
+ let signal=null,timer=null;
+ if(typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function')signal=AbortSignal.timeout(20000);
+ else if(typeof AbortController!=='undefined'){const controller=new AbortController();signal=controller.signal;timer=setTimeout(()=>controller.abort(),20000);}
+ try{return await api(path,signal?{...options,signal}:options);}
+ finally{if(timer!=null&&typeof clearTimeout==='function')clearTimeout(timer);}
+}
+async function syncMonth(month,retry=true){
+ if(!eventSyncMonthValid(month))throw Error('Invalid sync month');
+ const remote=await eventSyncRequest(`/api/events?month=${month}`);
+ if(!(remote.sha===null||typeof remote.sha==='string')||remote.document?.schema_version!==2||(remote.document.year_month??remote.document.month)!==month||!Array.isArray(remote.document.events))throw Object.assign(Error('Invalid monthly sync response'),{status:502});
+ const local=read().filter(e=>e.timestamp.startsWith(month)),events=merge(remote.document.events,local);
+ if(JSON.stringify(events)!==JSON.stringify(remote.document.events)){
+  try{
+   const saved=await eventSyncRequest(`/api/events?month=${month}`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session?.csrf??''},body:JSON.stringify({sha:remote.sha,document:{schema_version:2,year_month:month,events}})});
+   if(saved.ok!==true||typeof saved.sha!=='string'||!saved.sha)throw Object.assign(Error('Upload was not acknowledged; will retry safely'),{status:502});
+  }catch(error){if(error.status===409&&retry)return syncMonth(month,false);throw error;}
+ }
+ // Merge a fresh local read: a save during either request must never be lost.
+ write(merge(read(),events));
+ const acknowledged=eventAcknowledgedIds();for(const event of events)acknowledged.add(event.id);
+ localStorage.setItem('j365_backed_up_ids',JSON.stringify([...acknowledged]));
+ localStorage.setItem('j365_last_backup',new Date().toISOString());renderBackup();return events.length;
+}
+async function syncMonths(months=[],options={}){
+ if(guestPage())return false;
+ try{enqueueEventSync(months);}catch(error){eventSyncError=error;updateEventSyncState();return false;}
+ if(!options.automatic){cancelEventSyncRetry();eventSyncRetryCount=0;}
+ if(eventSyncPromise)return eventSyncPromise;
+ if(!session||navigator.onLine===false){updateEventSyncState();return false;}
+ syncing=true;updateEventSyncState();
+ // Defer the drain until the shared promise is assigned, even for an empty queue.
+ eventSyncPromise=Promise.resolve().then(async()=>{
+  const failed=new Map();let failure=null;
+  try{
+   while(session&&navigator.onLine!==false){
+    let queue=enqueueEventSync([]),month=Object.keys(queue).sort().find(m=>!failed.has(m));
+    if(!month){render();queue=enqueueEventSync([]);month=Object.keys(queue).sort().find(m=>!failed.has(m));if(!month)break;}
+    const token=queue[month],requestSession=session;
+    try{
+     await syncMonth(month);
+     const latest=readEventSyncQueue();if(latest[month]===token){delete latest[month];writeEventSyncQueue(latest);}
+    }catch(error){
+     failure=error;failed.set(month,error);
+     if([401,403].includes(error.status)){
+      if(session===requestSession){session=null;break;}
+      if(session){failed.delete(month);failure=[...failed.values()].at(-1)??null;continue;}break;
+     }
+    }
+   }
+   eventSyncError=failure;
+   if(!eventSyncPending()&&!failure){cancelEventSyncRetry();eventSyncRetryCount=0;}
+   return !failure&&!eventSyncPending();
+  }catch(error){eventSyncError=error;failure=error;return false;}
+  finally{
+   syncing=false;eventSyncPromise=null;updateEventSyncState();
+   if(failure)scheduleEventSyncRetry(failure);
+  }
+ });
+ return eventSyncPromise;
+}
+function setupEventSync(){
+ if(typeof window==='undefined'||guestPage())return;
+ const resume=()=>{if(navigator.onLine===false||syncing)return;if(eventSyncPending()||eventSyncError){if(session&&!eventSyncError)void syncMonths([]);else void connect();}};
+ window.addEventListener('online',resume);
+ window.addEventListener('offline',()=>{cancelEventSyncRetry();updateEventSyncState();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume();});
+ window.addEventListener('storage',event=>{if([KEY,EVENT_SYNC_QUEUE_KEY,'j365_backed_up_ids'].includes(event.key)){updateEventSyncState();resume();}});
+}
 // Presentation only: no model coefficients, observations, dose quantities or sync changes.
 function chartUiScalePreference(key) {
   try { const p=JSON.parse(localStorage.getItem('j365_chart_scale_'+key)||'{}');return ['auto','limits','custom'].includes(p.mode)?p:{mode:'auto'}; } catch { return {mode:'auto'}; }
@@ -3440,6 +3540,7 @@ setupRefillStartup();
 setupAppWorkflow();
 setupHistoryFilters();
 setupGuestMode();
+setupEventSync();
 setupSourceWater();
 setupTabletTracking();
 setupGuestPractice();

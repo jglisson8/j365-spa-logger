@@ -54,7 +54,7 @@ The nine supported acceptance journeys compare owner, Worker-redacted guest and
 preview FC/pH/TA/CYA results with aligned settings, including future curves.
 They do not establish that every guest event shape is already correct.
 
-Five existing failures from the review remain explicitly recorded in
+At phase 1, five existing failures from the review were explicitly recorded in
 qa/known-issues.json for phases 2–6: overlapping sync, guest aeration/lifecycle
 inputs, corrupted-history handling, repeated framework building, and overwritten
 forecast status. These are NOT passing feature contracts or skipped tests.
@@ -65,6 +65,29 @@ the registry simply to bless a newly failing observation. The Actions summary
 and artifacts list these outstanding failures separately from passing release gates.
 Performance is tracked with deterministic build counts, not a flaky wall-clock
 budget. The numerical/model implementation and production records are unchanged.
+
+## Phase 2: durable owner event synchronization
+
+The sync overlap reproducer is now a mandatory passing contract, removed from
+the known-failure allowances. Four unrelated findings remain tracked for phases
+3–6. The queue is authored in src/event-sync.js and bundled into the same app;
+there is no new deployed asset or Worker change. Schema-v2 spa events are unchanged.
+
+Requested months have durable local queue tokens. New saves during a request
+renew the token and join the drain. Only the exact uploaded/read-back snapshot
+is acknowledged, never a fresh local read containing an unsent entry. Failed
+months remain pending without starving successful months. Reload recovery also
+derives pending months from legacy unacknowledged IDs. Writes remain immutable
+merge + SHA-checked monthly PUTs, with one immediate conflict refetch/retry.
+
+Requests have a 20-second abort deadline (including older AbortController-only
+browsers). Transient failures use up to three delayed retries (5/15/60 seconds,
+respecting Retry-After); authentication/validation and quota failures do not loop.
+Online/foreground transitions resume pending work. Queue, acknowledgements and
+backup status remain separate from event history; guests cannot drain owner data.
+Interrupted or unacknowledged writes can be retried/read back without new event
+IDs or duplicate doses. A rollback can ignore the additive queue key while still
+reading the same event and acknowledgement formats.
 
 ## Local commands
 

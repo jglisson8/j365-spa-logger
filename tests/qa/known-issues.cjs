@@ -3,7 +3,7 @@ async function observeKnownIssues(){
  const observations=[];
  const sync=harness();sync.c.calls=[];
  sync.run('session={csrf:"isolated"};render=()=>{};syncMonth=async month=>{calls.push(month);if(calls.length===1)await new Promise(resolve=>release=resolve)}');
- const first=sync.run('syncMonths(["2026-10"])'),second=sync.run('syncMonths(["2026-11"])');sync.c.release();await Promise.all([first,second]);
+ const first=sync.run('syncMonths(["2026-10"])'),second=sync.run('syncMonths(["2026-11"])');await Promise.resolve();sync.c.release();await Promise.all([first,second]);
  const syncObserved={uploadedMonths:Array.from(sync.c.calls),reported:sync.element('syncState').textContent};
  observations.push({id:'sync-during-upload',violation:syncObserved.uploadedMonths.length!==2,observed:syncObserved});
 
