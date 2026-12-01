@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{checkRemote,checkPreserved}=require('../scripts/deploy-worker.cjs');
+const root=path.join(__dirname,'..'),config=JSON.parse(fs.readFileSync(path.join(root,'worker/wrangler.jsonc'),'utf8')),source=fs.readFileSync(path.join(root,'scripts/deploy-worker.cjs'),'utf8');
+assert.equal(config.name,'j365-spa-sync');assert.equal(config.main,'j365-worker-v4.mjs');assert.equal(config.compatibility_date,'2026-10-10');assert.equal(config.keep_vars,true);assert.equal(config.no_bundle,true);
+assert.equal(config.preview_urls,false,'Do not enable extra public preview endpoints by default');
+for(const k of ['vars','secrets','routes','assets','triggers','workers_dev'])assert.equal(config[k],undefined,'Do not silently replace dashboard settings');
+const remote={resources:{script_runtime:{compatibility_date:'2026-10-10'},bindings:[{name:'CLIENT',type:'plain_text'},{name:'SECRET',type:'secret_text'}]}};
+assert.doesNotThrow(()=>checkRemote(config,remote));
+assert.doesNotThrow(()=>checkPreserved(remote,structuredClone(remote)));
+for(const after of [{resources:{...remote.resources,bindings:[]}},{resources:{...remote.resources,bindings:[{name:'CLIENT',type:'plain_text',text:'PRIVATE-CHANGED-VALUE'}]}},{resources:{...remote.resources,script_runtime:{compatibility_date:config.compatibility_date,usage_model:'changed'}}}])assert.throws(()=>checkPreserved(remote,after),e=>/changed unexpectedly/.test(e.message)&&!e.message.includes('PRIVATE-CHANGED-VALUE'));
+assert.throws(()=>checkRemote(config,{resources:{...remote.resources,script_runtime:{compatibility_date:'2026-11-01'}}}),/runtime settings differ/);
+assert.throws(()=>checkRemote(config,{resources:{...remote.resources,script_runtime:{compatibility_date:config.compatibility_date,compatibility_flags:['nodejs_compat']}}}),/runtime settings differ/);
+assert.throws(()=>checkRemote(config,{resources:{...remote.resources,bindings:[{name:'DATA',type:'kv_namespace'}]}}),/additional resource bindings/);
+assert.ok(source.indexOf("['run','qa']")<source.indexOf("cf(['deploy'"),'Full release QA precedes deployment');assert.match(source,/\['deploy','--strict','--keep-vars','--no-bundle'\]/);assert.match(source,/worker-rollback\.json/);assert.match(source,/Private route protection check failed/);
+const ignored=fs.readFileSync(path.join(root,'.gitignore'),'utf8');for(const key of ['.wrangler/','.dev.vars','.env','artifacts/'])assert.ok(ignored.split('\n').includes(key));
+console.log('PASS: code-only Worker deployment preserves dashboard vars/secrets/runtime, checks full QA first, rejects unreviewed binding changes and records rollback');

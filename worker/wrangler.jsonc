@@ -1,0 +1,11 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "j365-spa-sync",
+  "account_id": "5a1fa5f2fb256752f083df9c14df364b",
+  "main": "j365-worker-v4.mjs",
+  "compatibility_date": "2026-10-10",
+  "no_bundle": true,
+  "keep_vars": true,
+  "preview_urls": false,
+  "send_metrics": false
+}

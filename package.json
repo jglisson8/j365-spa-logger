@@ -13,12 +13,15 @@
     "qa:core": "npm run check:generated && node scripts/build-guest-worker.cjs --check && npm test && npm run qa:report",
     "qa": "npm run qa:core && npm run test:browser",
     "verify:live": "node scripts/verify-deployment.cjs",
+    "worker:check": "node scripts/build-guest-worker.cjs --check && wrangler deploy --config worker/wrangler.jsonc --dry-run --outdir ../artifacts/worker-dry-run",
+    "worker:deploy": "node scripts/deploy-worker.cjs",
     "build:time": "node scripts/build-time.cjs",
     "build:pwa": "node scripts/build-pwa.cjs",
     "check:generated": "node scripts/build-time.cjs --check && node scripts/build-pwa.cjs --check"
   },
   "devDependencies": {
     "jsdom": "30.1.2",
-    "playwright": "1.65.1"
+    "playwright": "1.65.1",
+    "wrangler": "4.170.0"
   }
 }
