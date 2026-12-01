@@ -1,5 +1,4 @@
 [
-  {"id":"corrupt-local-history","phase":4,"reason":"Existing malformed-storage fallback treats history as empty and permits replacement. This remains a known failure until non-destructive recovery is implemented.","observed":{"readAsEmpty":true,"originalBytesLost":true}},
   {"id":"overwritten-forecast-status","phase":6,"reason":"Existing tablet wrapper replaces a missing-measurement reason with conditional status. Keep this known failure distinct from supported numeric forecasts.","observed":{"baseReasonPreserved":false,"reportedKind":"conditional","numeric":false}},
   {"id":"repeated-framework-builds","phase":5,"reason":"Existing nested pH/TA calculation rebuilds the framework for historical cutoffs. Use deterministic operation counts rather than hardware-dependent timing in CI.","observed":{"readings":6,"frameworkBuilds":7}}
 ]

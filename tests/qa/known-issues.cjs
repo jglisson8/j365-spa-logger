@@ -17,7 +17,7 @@ async function observeKnownIssues(){
 
  const bytes='[{broken',storage=new Map([['j365_spa_events_v2',bytes]]),corrupt=harness(storage);
  const corruption={readAsEmpty:corrupt.run('read().length===0')};
- corrupt.run('write(merge(read(),[{id:"qa-new",type:"note",timestamp:"2026-11-23T12:00"}]))');corruption.originalBytesLost=storage.get('j365_spa_events_v2')!==bytes;
+ try{corrupt.run('write(merge(read(),[{id:"qa-new",type:"note",timestamp:"2026-11-23T12:00"}]))');}catch(e){assert.equal(e.code,'HISTORY_RECOVERY');}corruption.originalBytesLost=storage.get('j365_spa_events_v2')!==bytes;
  observations.push({id:'corrupt-local-history',violation:corruption.readAsEmpty&&corruption.originalBytesLost,observed:corruption});
 
  const state=harness(),now=Date.parse('2026-11-23T19:00:00-07:00');state.c.Date=class extends Date{constructor(...a){super(...(a.length?a:[now]))}static now(){return now}};

@@ -29,5 +29,6 @@ const wait=()=>new Promise(r=>setTimeout(r,30));
  // newly rendered original controls, rather than retaining detached/stale buttons.
  d.querySelector('[data-tab="history"]').click();d.querySelector('#history .entry summary').click();await wait();$('historySheetBody').querySelector('[data-edit]').click();await wait();$('edit-fc_ppm').value='3.9';$('editRecordForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await wait();assert.match($('historySheet').textContent,/3\.9/);$('historySheetBody').querySelector('[data-edit]').click();await wait();assert.equal($('edit-fc_ppm').value,'3.9');
  const corrected=JSON.parse(w.localStorage.getItem('j365_spa_events_v2'));for(const e of events)assert.deepEqual(corrected.find(r=>r.id===e.id),e);
+ const replacement=corrected.find(e=>e.supersedes_event_id==='ui-sample-4');assert.equal(replacement.timestamp,events.at(-1).timestamp,'Untouched UTC timestamps retain their original precision and representation');assert.equal(replacement.fc_ppm,3.9);
  dom.window.close();console.log('PASS: adaptive chart ticks, off-scale limits, custom scale validation, 24h window, inspection/pinch, bottom navigation/drafts, dialog Back stack, history sheet and unchanged records');
 })().catch(e=>{console.error(e);process.exitCode=1});

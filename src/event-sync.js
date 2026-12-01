@@ -20,11 +20,13 @@ function enqueueEventSync(months){
 function updateEventSyncState(){
  if(guestPage())return;
  const pending=eventSyncPending()||configPending||hasServicePatch()||hasProductPatch()||!!eventSyncError;
- $('syncState').textContent=syncing?'Syncing…':!session?'Local only':pending?'Sync pending':'Synced';
- $('syncState').className=syncing||!session||pending?'warn':'ok';
+ const recovery=SpaHistoryStorage.status().blocked;
+ $('syncState').textContent=recovery?'Recovery needed':syncing?'Syncing…':!session?'Local only':pending?'Sync pending':'Synced';
+ $('syncState').className=recovery||syncing||!session||pending?'warn':'ok';
 }
 function cancelEventSyncRetry(){if(eventSyncRetryTimer!=null&&typeof clearTimeout==='function')clearTimeout(eventSyncRetryTimer);eventSyncRetryTimer=null;}
 function scheduleEventSyncRetry(error){
+ if(error?.code==='HISTORY_RECOVERY')return;
  if(!session||guestPage()||navigator.onLine===false||eventSyncRetryTimer!=null||eventSyncRetryCount>=EVENT_SYNC_RETRY_MS.length)return;
  if(error?.status&&![408,409,425,429].includes(error.status)&&error.status<500)return;
  if(error?.name==='QuotaExceededError'||/quota|conflicting versions|invalid sync month/i.test(error?.message??''))return;
@@ -40,10 +42,12 @@ async function eventSyncRequest(path,options){
  finally{if(timer!=null&&typeof clearTimeout==='function')clearTimeout(timer);}
 }
 async function syncMonth(month,retry=true){
+ if(historyNeedsRecovery())throw SpaHistoryStorage.error();
  if(!eventSyncMonthValid(month))throw Error('Invalid sync month');
  const remote=await eventSyncRequest(`/api/events?month=${month}`);
  if(!(remote.sha===null||typeof remote.sha==='string')||remote.document?.schema_version!==2||(remote.document.year_month??remote.document.month)!==month||!Array.isArray(remote.document.events))throw Object.assign(Error('Invalid monthly sync response'),{status:502});
  const local=read().filter(e=>e.timestamp.startsWith(month)),events=merge(remote.document.events,local);
+ if(SpaHistoryStorage.status().blocked)throw SpaHistoryStorage.error();
  if(JSON.stringify(events)!==JSON.stringify(remote.document.events)){
   try{
    const saved=await eventSyncRequest(`/api/events?month=${month}`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session?.csrf??''},body:JSON.stringify({sha:remote.sha,document:{schema_version:2,year_month:month,events}})});
@@ -58,6 +62,7 @@ async function syncMonth(month,retry=true){
 }
 async function syncMonths(months=[],options={}){
  if(guestPage())return false;
+ if(historyNeedsRecovery()){updateEventSyncState();return false;}
  try{enqueueEventSync(months);}catch(error){eventSyncError=error;updateEventSyncState();return false;}
  if(!options.automatic){cancelEventSyncRetry();eventSyncRetryCount=0;}
  if(eventSyncPromise)return eventSyncPromise;

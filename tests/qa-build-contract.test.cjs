@@ -6,7 +6,7 @@ function build(script,mutate=(file,text)=>text,check=true){
  catch(error){return {ok:error.exitCode===0,error,logs,writes};}
 }
 for(const check of [true,false]){
-for(const [script,marker]of [['build-time.cjs','SPA TIME'],['build-pwa.cjs','PWA CLIENT'],['build-pwa.cjs','APP UI']]){
+for(const [script,marker]of [['build-time.cjs','SPA TIME'],['build-pwa.cjs','LOCAL HISTORY'],['build-pwa.cjs','PWA CLIENT'],['build-pwa.cjs','APP UI']]){
  const valid=build(script,undefined,check);assert.ok(valid.ok,script+' valid generation');for(const [file,bytes]of valid.writes)assert.equal(bytes,fs.readFileSync(file,'utf8'),'Strict generation must preserve deployed bytes');
  for(const edge of ['BEGIN','END'])for(const mode of ['missing','duplicate']){
   const token='// '+edge+' GENERATED '+marker;

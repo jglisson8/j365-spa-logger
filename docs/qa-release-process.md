@@ -116,6 +116,48 @@ The app is backward-compatible with the prior Worker; omitted fields cannot
 be recovered from an old guest response. Deploy Worker 4.5 separately to enable
 the complete context for real invitations. Pages publishing does not deploy it.
 
+## Phase 4: non-destructive local-history recovery
+
+The early bundled src/local-history.js boundary validates the existing v2 list
+shape before consumers run. Valid records, IDs, time zones, corrections and
+unknown additive fields are preserved without migration or rewriting. Each
+successful save keeps a last-readable snapshot in a separate local key.
+Checkpoint failure after the primary save cannot report a false failed dose.
+
+Malformed JSON, wrong list/record shapes, duplicate IDs, a missing primary with
+a surviving backup, and unavailable storage do not authorize replacing history
+with an empty list. Exact damaged bytes are retained under unique local keys,
+with a separate recovery index. A corrupt secondary copy is protected before
+being replaced too. If storage quota prevents protecting a copy, recovery stops;
+the original primary remains unchanged. Protected copies are not auto-deleted.
+
+The normal workflow gains no confirmation. Only an exceptional unreadable log
+shows recovery controls and pauses saves/uploads. A readable backup can still
+be viewed, explicitly marked incomplete; it is not dosing guidance. Recovery
+preparation uses owner-only GETs for the complete month archive, rejects failed,
+invalid or conflicting responses, and never marks unknown entries acknowledged.
+The user can then restore that merged snapshot or a nonempty device backup.
+The original copy must be protected and the primary must still match the
+preparation snapshot before replacement. Existing form drafts survive recovery.
+
+This is not a fragment-repair algorithm: unknown unsynced records inside
+unparseable bytes cannot be reconstructed reliably. They remain in the protected
+download and may need reconciliation. The existing v5 legacy import is unchanged
+but cannot run through a blocked v2 log. Settings storage is outside this boundary.
+Guest/preview storage remains memory-only and cannot access owner recovery copies.
+
+The phase-4 reproducer is now a mandatory passing check; only phases 5 and 6
+remain known failures. Tests cover quota/access failures, changed-during-recovery
+protection, interrupted/conflicting archives, sync/migration guards and real
+Android/iPhone draft-preserving recovery. Chemistry constants, model equations,
+event schema, private GitHub records and Worker code are unchanged.
+
+The stricter boundary exposed an existing correction-editor issue: assigning a
+UTC ISO timestamp directly to datetime-local produces an empty input. The editor
+now displays Mountain time and retains the exact original timestamp/offset and
+precision unless the user changes that displayed time. Unchanged fall-back-hour
+times must not require a new ambiguity choice.
+
 ## Local commands
 
 Install development dependencies with npm ci, then install official browsers
