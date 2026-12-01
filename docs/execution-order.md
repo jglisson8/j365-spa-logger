@@ -44,4 +44,11 @@ The earlier simple render definition is replaced before this chain is installed.
 
 ## Deliberately deferred
 
+Phase 5 uses an invocation-local `parameterFrameworkView`: identifying a fill
+or carrying unchanged TA no longer constructs all parameter and dose-response
+fits. Reading a fit demands the existing full framework at that view's exact
+event list and cutoff. Nothing is shared between historical cutoffs, and no
+prediction cache survives a synchronous UI operation. Regression comparisons
+require exact eager/demand-driven FC, pH and TA outputs across release journeys.
+
 Do not split chemistry into runtime modules or add model memoization in this release. A future extraction should first isolate pure inputs and cache invalidation keys for events, corrections, settings, clock, weather and product snapshots. The small pure timezone helper is the first build-checked boundary; it stays bundled for both deployment paths.
