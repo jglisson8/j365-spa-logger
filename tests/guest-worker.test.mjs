@@ -111,6 +111,10 @@ response=await worker.fetch(saveInviteDose(),env);assert.equal((await response.j
 response=await worker.fetch(new Request('https://spa.test/api/events?month='+ts.slice(0,7),{headers:{Cookie:'__Host-j365='+ownerCookie}}),env);assert.equal(response.status,200);assert.equal((await response.json()).document.events.filter(e=>e.id===guestDoseInput.id).length,1);
 response=await worker.fetch(new Request('https://spa.test/api/guest/context',{headers:inviteHeaders}),env);assert.equal(response.status,200);assert.equal((await response.json()).events.some(e=>e.id===guestDoseInput.id),true);
 config.source_water={schema_version:1,mode:'average',notes:'PRIVATE'};response=await worker.fetch(new Request('https://spa.test/api/guest/context',{headers:inviteHeaders}),env);const sourceContext=await response.json();assert.deepEqual(sourceContext.config.source_water,{schema_version:1,mode:'average'});assert.doesNotMatch(JSON.stringify(sourceContext.config),/PRIVATE/);
+config.refill_settings={seats:6,standalone_seats:3,acid_max_minutes:90,notes:'PRIVATE'};
+config.targets={guest_fc_target_ppm:7.5,guest_ph_target:7.4,private_detail:'PRIVATE'};
+response=await worker.fetch(new Request('https://spa.test/api/guest/context',{headers:inviteHeaders}),env);const modelContext=await response.json();
+assert.equal(response.status,200);assert.deepEqual(modelContext.config.refill_settings,{seats:6,standalone_seats:3,acid_max_minutes:90});assert.deepEqual(modelContext.config.targets,{guest_fc_target_ppm:7.5,guest_ph_target:7.4});assert.doesNotMatch(JSON.stringify(modelContext.config),/PRIVATE|notes|private_detail/);
 response=await worker.fetch(new Request('https://spa.test/api/config',{method:'POST',headers:ownerHeaders,body:JSON.stringify({sha:'config-sha',config})}),env);assert.equal(response.status,400,'Only the supported source-water settings can be saved');delete config.source_water;
 // Owner reset preserves event identity but rotates both credentials, invalidates
 // old sessions, and admits exactly one winner under concurrent activation.

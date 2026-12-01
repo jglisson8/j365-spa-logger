@@ -89,6 +89,33 @@ Interrupted or unacknowledged writes can be retried/read back without new event
 IDs or duplicate doses. A rollback can ignore the additive queue key while still
 reading the same event and acknowledgement formats.
 
+## Phase 3: one guest forecast disclosure contract
+
+src/guest-model-context.js is bundled unchanged into both the app and Worker.
+Real guest responses and owner previews use the same event, product and config
+allowlists. Active aeration, confirmed duration/air minutes/seat capacity and
+seat count, tablet lifecycle checkpoints/removal/exhaustion, source-water and
+saved evaporation context, interval confirmations and frozen acid-dose inputs
+are retained. Config shares only the supported model settings, including
+custom seat defaults; unknown keys are not automatically disclosed.
+
+Nested objects are filtered field-by-field. Notes, repair costs, credentials,
+raw imports, removed records, forecast validation snapshots and arbitrary
+custom activity strings remain private. This is read-side context only: guest
+write validation, expiry, one-browser activation, dose limits, OAuth and CSRF
+are unchanged. Neither records nor chemistry constants are rewritten.
+
+The original phase-3 reproducer is a mandatory passing check. Expanded role
+comparisons cover numeric/future curves for FC/pH/TA/CYA, active/finished/legacy
+jets, mixed seats, water-only jets, tablet removal/exhaustion and fill boundaries.
+Real Chromium/WebKit journeys load owner, real-guest and preview modes, compare
+forecasts, inspect expanded/touch/landscape Trends, and prohibit remote writes.
+Three unrelated known findings remain in the registry (phases 4–6).
+
+The app is backward-compatible with the prior Worker; omitted fields cannot
+be recovered from an old guest response. Deploy Worker 4.5 separately to enable
+the complete context for real invitations. Pages publishing does not deploy it.
+
 ## Local commands
 
 Install development dependencies with npm ci, then install official browsers

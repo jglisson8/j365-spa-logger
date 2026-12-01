@@ -6,8 +6,7 @@ async function guestPracticeRead(path){
  const response=await guestPracticeReadFetch(path,{method:'GET',credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Object.assign(Error([401,403].includes(response.status)?'Sign in to the owner app to load your saved tub data.':'Saved tub data could not be loaded ('+response.status+'). Reload this preview to retry.'),{status:response.status});return response.json();
 }
 function guestPracticeEvent(event){
- const fields=['id','schema_version','app_version','type','timestamp','timestamp_instant','time_zone','utc_offset_minutes','date_precision','created_at','fill_cycle_id','fc_ppm','cc_ppm','ph','ph_bounds','ta_ppm','ch_ppm','cya_ppm','borates_ppm','temperature_f','acid_demand_drops','acid_demand_target_ph','bathers','duration_minutes','showered','jet_air_use','air_on_minutes','product','product_id','product_revision','product_profile','amount','unit','strength_percent','purity_percent','circulation_minutes','activity','filter_set','full','gallons','new_fill_cycle_id','starting_cya_ppm','starting_borates_ppm','cya_baseline_ppm','borates_baseline_ppm','exposure','water_source','softened','measurement_method','measurement_sources','strip_observations','test_kit','calculation','test_before_dose_id','source_test_id','product_strength','historical','weather_context','source_chemistry','measurement_context','top_off_reason','water_level_before','water_level_after'];
- const safe=Object.fromEntries(fields.filter(k=>event[k]!=null).map(k=>[k,configClone(event[k])]));if(event.custom_activity==='Standalone jets')safe.custom_activity='Standalone jets';return safe;
+ return GuestModelContext.event(event);
 }
 function guestPreviewProducts(settings){
  return [['bleach','hypochlorite',250],['acid','bisulfate',100]].flatMap(([role,family,limit])=>{const id=settings.product_defaults?.[role]||('legacy-'+role),profile=settings.products?.[id]??PRODUCT_BUILTINS.find(p=>p.id===id);try{validateProduct(profile);if(profile.archived||profile.family!==family)return [];return [{profile:configClone(profile),max_single_mL:limit,max_daily_mL:limit*2}]}catch{return []}});
@@ -26,7 +25,7 @@ async function guestPracticeInitialize(){
   const months=[...new Set(archive.months||[])];if(months.length>24)throw Error('Archive is too large for this practice view');
   const documents=await Promise.all(months.map(month=>guestPracticeRead('/api/events?month='+month))),raw=guestActivePracticeEvents(documents.flatMap(d=>d.document.events));
   const now=Date.now(),grants=access.policy.grants.filter(g=>!g.revoked&&Date.parse(g.ends_at)>now).sort((a,b)=>Number(Date.parse(a.starts_at)>now)-Number(Date.parse(b.starts_at)>now)||Date.parse(a.starts_at)-Date.parse(b.starts_at));
-  guestPracticeSnapshotData={raw,grants,default_products:guestPreviewProducts(saved.config),loaded_at:now,config:{schema_version:2,spa:configClone(saved.config.spa),targets:configClone(saved.config.targets),chemicals:configClone(saved.config.chemicals),source_water:configClone(saved.config.source_water),current_fill_cycle_id:saved.config.current_fill_cycle_id}};
+  guestPracticeSnapshotData={raw,grants,default_products:guestPreviewProducts(saved.config),loaded_at:now,config:GuestModelContext.config(saved.config)};
   return guestPracticeUseSnapshot(grants[0]?.id);
 }
 function guestPracticeSeed(){

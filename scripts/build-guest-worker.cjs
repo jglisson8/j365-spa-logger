@@ -1,14 +1,15 @@
 const fs=require('node:fs'),path=require('node:path'),root=path.join(__dirname,'..'),{replaceOne}=require('./lib/build-contract.cjs');
 let source=fs.readFileSync(path.join(root,'worker/base-v3.8.js'),'utf8'),guest=fs.readFileSync(path.join(root,'worker/guest.js'),'utf8');
-source=replaceOne(source,'export default {',guest+'\nexport default {');
+const context=fs.readFileSync(path.join(root,'src/guest-model-context.js'),'utf8');
+source=replaceOne(source,'export default {',context+'\n'+guest+'\nexport default {');
 source=replaceOne(source,'try {\n      if (Object.hasOwn(PWA_ASSETS, path))','try {\n      const guestResponse=await guestRoutes(req,env,url);if(guestResponse)return guestResponse;\n      if (Object.hasOwn(PWA_ASSETS, path))');
 source=replaceOne(source,"req.method === 'GET' && path === '/'","req.method === 'GET' && (path === '/' || path === '/guest')");
 source=replaceOne(source,"if (me.login !== OWNER) return json({ error: 'GitHub account not authorized' }, 403);","const guest = me.login.toLowerCase() !== OWNER ? await guestLogin(me,env) : null;");
 source=replaceOne(source,'user: me.login,','user: me.login,\n          ...(guest?{role:\'guest\',user_id:me.id,grant_id:guest.id}:{}),');
 source=replaceOne(source,"const headers = new Headers({ Location: '/', 'Cache-Control': 'no-store' });","const headers = new Headers({ Location: guest?'/guest':'/', 'Cache-Control': 'no-store' });");
 source=replaceOne(source,"if (req.method === 'GET' && path === '/api/me') {","if (req.method === 'GET' && path === '/api/me') {\n        let cookie;try{cookie=await unseal(getCookie(req,'__Host-j365'),env);}catch{}\n        if(cookie?.role==='guest'){const g=await guestIdentity(req,env);return json({user:g.user,user_id:g.user_id,role:'guest',csrf:g.csrf,expires_at:g.grant.ends_at,api_version:3});}");
-source=replaceOne(replaceOne(source,"version: '3.8'","version: '4.4'"),'Worker v3.8 — installable public PWA assets; private APIs unchanged.','Worker v4.4 — tablet-source context for guest trends; owner OAuth retained.');
+source=replaceOne(replaceOne(source,"version: '3.8'","version: '4.5'"),'Worker v3.8 — installable public PWA assets; private APIs unchanged.','Worker v4.5 — shared guest forecast context; owner OAuth retained.');
 source+='\nexport {guestPolicy,guestConstruct,guestPublicEvent,guestStrip,guestRoutes,guestIdentity,guestLogin,guestPkcs8,guestInviteDigest,seal};\n';
 const target=path.join(root,'worker/j365-worker-v4.mjs');
 if(process.argv.includes('--check')){if(!fs.existsSync(target)||fs.readFileSync(target,'utf8')!==source)throw Error('Run node scripts/build-guest-worker.cjs');}else fs.writeFileSync(target,source);
-console.log('Worker 4.4 generated; tablet-source context for guest trends.');
+console.log('Worker 4.5 generated; shared guest forecast context.');
