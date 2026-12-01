@@ -37,6 +37,11 @@ fs.mkdirSync(out,{recursive:true});
      await page.waitForFunction(()=>history.state?.spaDialog==='chartViewer');
      const svg=page.locator('#expandedChart svg').first();await svg.waitFor({state:'visible'});
      assert.doesNotMatch(await svg.evaluate(n=>n.outerHTML),/NaN|Infinity|undefined/,name+' '+journey.id+' finite chart');
+     if(!journey.expected[key].numeric){
+      const state=await page.evaluate(key=>{const p=key==='fc_ppm'?fcProjection(activeEvents()):balanceProjection(activeEvents(),key);return {kind:p.forecast_kind,reason:p.interruption?.message||p.status};},key);
+      assert.notEqual(state.kind,'conditional',name+' unavailable forecast retains its unsupported classification');
+      assert.ok((await page.locator('#expandedChart .chart-warning').textContent()).includes(state.reason),name+' expanded chart retains the specific unavailable reason');
+     }
      await svg.tap();
      await page.waitForFunction(()=>{const text=document.querySelector('#expandedChart .chart-readout')?.textContent??'';return text.trim()&&!text.includes('Drag to inspect');});
      await page.setViewportSize({width:852,height:393});

@@ -1,5 +1,47 @@
 [
   {
+    "source_sha256": "bddcdd369e4c7891ed5206887b86ef941588688504f3f59b4cec48711588d0de",
+    "scenario": "tablet-context-without-measurements",
+    "parameter": "fc_ppm",
+    "reason": "No FC measurement exists in this fill. Preserve the base timed-measurement request and unsupported classification rather than advertising a conditional numeric forecast. Current value stays null; all curve samples, support, thresholds, uncertainty and tablet calibration exclusions are identical."
+  },
+  {
+    "source_sha256": "bddcdd369e4c7891ed5206887b86ef941588688504f3f59b4cec48711588d0de",
+    "scenario": "tablet-context-without-measurements",
+    "parameter": "ph",
+    "reason": "No timed pH sample exists. The tablet wrapper now preserves that specific missing-baseline reason and unsupported classification. It does not fabricate a conditional scenario. Null current value, historical/future curves, support and uncertainty are unchanged."
+  },
+  {
+    "source_sha256": "bddcdd369e4c7891ed5206887b86ef941588688504f3f59b4cec48711588d0de",
+    "scenario": "tablet-context-without-measurements",
+    "parameter": "ta_ppm",
+    "reason": "No timed TA sample exists. Retain the request for a usable TA baseline instead of generic tablet-conditional text. The API correctly reports unsupported; numeric values, future checkpoints, support and threshold states are unchanged, and tablet metadata remains available."
+  },
+  {
+    "source_sha256": "bddcdd369e4c7891ed5206887b86ef941588688504f3f59b4cec48711588d0de",
+    "scenario": "tablet-context-with-unsupported-addition",
+    "parameter": "fc_ppm",
+    "reason": "An unidentified treatment already blocks FC at the original event boundary. Preserve that interruption and report unsupported rather than conditional. Measured history, current null, exact curve/support stop, thresholds and uncertainty are identical; no chemical conversion or release assumption changed."
+  },
+  {
+    "source_sha256": "bddcdd369e4c7891ed5206887b86ef941588688504f3f59b4cec48711588d0de",
+    "scenario": "tablet-context-with-unsupported-addition",
+    "parameter": "ph",
+    "reason": "The unidentified treatment has no calibrated pH effect. Preserve the existing interruption and unsupported classification rather than a misleading conditional label. Null current, sample/dose points, future curve, support, thresholds and uncertainty are byte-for-byte equivalent in the replay."
+  },
+  {
+    "source_sha256": "bddcdd369e4c7891ed5206887b86ef941588688504f3f59b4cec48711588d0de",
+    "scenario": "tablet-context-with-unsupported-addition",
+    "parameter": "ta_ppm",
+    "reason": "The unidentified treatment has no calibrated alkalinity effect. The base blocked forecast is now classified unsupported, retaining the specific reason rather than pretending a conditional numeric result exists. History, curves, null current, support, thresholds and uncertainty remain unchanged."
+  },
+  {
+    "source_sha256": "bddcdd369e4c7891ed5206887b86ef941588688504f3f59b4cec48711588d0de",
+    "scenario": "tablet-rounded-bleach",
+    "parameter": "ph",
+    "reason": "The only pH baseline is bounded at 8+ and intervening activity leaves no supported numeric endpoint. Keep that existing reason and unsupported classification rather than replacing it with generic tablet-acidity text. Current remains null and all historical/future values, bounds, support, threshold and uncertainty data are unchanged; supported acid and bleach dose scenarios are unaffected."
+  },
+  {
     "source_sha256": "26b4f5afa02b573d97abb7e71267efccfaa5bbad0126db6ce9bc7f5e7bea5d9e",
     "scenario": "tablet-rounded-acid-and-earlier-ta-anchor",
     "parameter": "fc_ppm",

@@ -63,6 +63,6 @@ inventory=run('calculatedCya(massKnown,"2026-11-23T19:00")');assert.ok(inventory
 assert.equal(run('calculatedCya(massKnown,"2026-11-21T10:00").inventory_allowance'),true,'No future knowledge leakage');
 c.newFill={...fill,id:'another-fill',timestamp:'2026-11-24T12:00',new_fill_cycle_id:'fill-next',starting_cya_ppm:0};
 assert.equal(run('calculatedCya([...active,newFill],"2026-11-24T13:00").value'),0);
-const phOriginal=run('balanceProjection(active,"ph")');assert.equal(phOriginal.current??null,null);assert.match(phOriginal.status,/trichlor/i);
+const phOriginal=run('balanceProjection(active,"ph")');assert.equal(phOriginal.current??null,null);assert.equal(phOriginal.status,run('balanceProjectionWithoutTablets(active,"ph").status'));assert.equal(phOriginal.forecast_kind,'unsupported');
 assert.equal(JSON.stringify(c.active),original,'No mutations to doses, tests, snapshots or provenance');
 console.log('PASS: historical tablet ownership, continuous-not-bolus FC, active state, bleach/decay protection, prior preservation, CYA bounds, assumed bleach stop, clean resumption and chart visibility');

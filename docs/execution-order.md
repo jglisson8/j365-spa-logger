@@ -44,6 +44,13 @@ The earlier simple render definition is replaced before this chain is installed.
 
 ## Deliberately deferred
 
+Phase 6 keeps tablet context additive when the underlying forecast is blocked
+or has no current numeric value: preserve its specific status, interruption,
+sample/dose history, partial-response bounds and model-limit state. Only a
+supported numeric result receives the tablet-conditional scenario label.
+Calibration exclusions and numeric predictions are unchanged. All six original
+cleanup findings now have mandatory passing reproducers (no active allowances).
+
 Phase 5 uses an invocation-local `parameterFrameworkView`: identifying a fill
 or carrying unchanged TA no longer constructs all parameter and dose-response
 fits. Reading a fit demands the existing full framework at that view's exact

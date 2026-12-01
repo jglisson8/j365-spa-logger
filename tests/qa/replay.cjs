@@ -44,7 +44,11 @@ function replay(journey,html=fs.readFileSync(path.join(root,'index.html'),'utf8'
     assert.match(summary,new RegExp(p.current.toFixed(key==='ph'?2:1).replace('.','\\.')),prefix+' chart/API parity');
     assert.ok(!p.blocked,prefix+' supported value cannot simultaneously be paused');
     if(p.horizon>now)assert.ok(svg?.querySelector('[data-chart-trend="future"],[data-chart-trend="balance"],[data-chart-trend="extrapolated"]'),prefix+' supported forecast line must be rendered, not only sample dots');
-   }else if(!expected.noCurrentFillSample)assert.ok(record.reason,prefix+' unsupported state needs a reason');
+   }else{
+    if(!expected.noCurrentFillSample)assert.ok(record.reason,prefix+' unsupported state needs a reason');
+    assert.notEqual(p.forecast_kind,'conditional',prefix+' missing numeric forecast must not be relabelled as a conditional numeric scenario');
+    if(plotted.length){const warning=$('trendCharts').querySelector('.chart-warning')?.textContent??'';assert.ok(warning.includes(p.interruption?.message||p.status),prefix+' chart preserves the specific unavailable reason');}
+   }
    assert.ok(view.length,prefix+' nonempty chart container');
   }
   const cya=run('calculatedCya(activeEvents(),localNow())');report.cya={value:cya.value,allowance:!!cya.inventory_allowance,band:cya.band};

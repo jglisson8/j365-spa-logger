@@ -81,6 +81,9 @@ function tabletFcProjection(events,now){
  // its metadata in the model input so interval exclusion remains effective.
  const scenarioEvents=events.map(e=>isTabletRecord(e)?{...e,type:'note',tablet_dispenser:e.tablet_dispenser??{schema_version:1,action:'start'}}:e);
  const p=fcProjectionCore(scenarioEvents,now);
+ // Context explains a limitation; it cannot turn an unavailable/blocked base
+ // forecast into a numeric scenario or replace its actionable failure reason.
+ if(p.blocked||!Number.isFinite(p.current))return {...p,tablet_context:context,forecast_kind:p.forecast_kind??'unsupported'};
  return {...p,tablet_context:context,forecast_kind:'conditional',scenario_current:p.current??null,cross:null,range:null,
   status:'Conditional FC estimate from the latest test and actual logged doses. '+(context.active?'Further tablet release is not included.':'Tablet contribution between the test and floater removal is not included.')+' Tablet intervals do not train bleach response or decay. Confirm with a test before another adjustment.',
   assumptions:[...(p.assumptions??[]),'Conditional curve excludes unknown tablet release; it is not a lower confidence limit or dosing recommendation.']};
@@ -89,6 +92,7 @@ function tabletBalanceProjection(events,key,now){
  const p=balanceProjectionWithoutTablets(events,key,now);
  const context=tabletContext(events,now,p.t??now);
  if(!context||!['ph','ta_ppm'].includes(key))return p;
+ if(p.blocked||!Number.isFinite(p.current))return {...p,tablet_context:context,forecast_kind:p.forecast_kind??'unsupported'};
  const result={...p,tablet_context:context,forecast_kind:'conditional',scenario_current:p.current??null,status:'Conditional '+(key==='ph'?'pH':'TA')+' estimate includes actual logged adjustments. Additional trichlor acidity is not included; it does not erase the expected acid effect. Confirm with a test before another adjustment.'};
  return result;
 }
