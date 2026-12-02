@@ -14,6 +14,7 @@ function replay(journey,html=fs.readFileSync(path.join(root,'index.html'),'utf8'
  try{
   const w=dom.window,run=s=>w.eval(s),$=id=>w.document.getElementById(id);
   const report={id:journey.id,at:journey.now,parameters:{},home:w.document.querySelector('.current-estimates')?.textContent??''};
+  if(verify&&journey.actionAlerts)for(const key of journey.actionAlerts){const alert=w.document.querySelector('[data-action-alert="'+key+'"]');assert.ok(alert,journey.id+' '+key+' independent review alert');assert.equal(alert.closest('details'),null,'Review alerts must not be collapsed behind a higher-priority card');}
   for(const key of ['fc_ppm','ph','ta_ppm']){
    w.qaKey=key;const p=run('qaKey==="fc_ppm"?fcProjection(activeEvents()):balanceProjection(activeEvents(),qaKey)'),facts=run('actionContext(activeEvents()).facts[qaKey]');
    run('setTab("trends");renderCharts(activeEvents(),{key:qaKey})');

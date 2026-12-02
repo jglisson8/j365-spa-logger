@@ -21,6 +21,7 @@ fs.mkdirSync(out,{recursive:true});
    try{
     await page.goto('https://spa.test/');
     const stored=await page.evaluate(()=>JSON.stringify(read()));
+    if(journey.actionAlerts){for(const key of journey.actionAlerts){const alert=page.locator('[data-action-alert="'+key+'"]');await alert.waitFor({state:'visible'});assert.equal(await alert.evaluate(n=>!!n.closest('details')),false,name+' review alert cannot be hidden by another parameter');}await page.screenshot({path:path.join(out,name+'-low-ta-next-steps.png')});}
     for(const key of ['fc_ppm','ph','ta_ppm']){
      const expected=journey.expected[key],model=await page.evaluate(key=>{const p=key==='fc_ppm'?fcProjection(activeEvents()):balanceProjection(activeEvents(),key),f=actionContext(activeEvents()).facts[key],name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key],text=[...document.querySelectorAll('.current-estimates .estimate-value')].find(n=>n.textContent.startsWith(name+':'))?.textContent??'';return {value:p.current,blocked:p.blocked,display:Number.isFinite(f.display_estimate)?f.display_estimate:f.kind!=='unknown'?f.value:null,home:text};},key);
      assert.equal(Number.isFinite(model.value),expected.numeric,name+' '+journey.id+' '+key+' forecast availability');
