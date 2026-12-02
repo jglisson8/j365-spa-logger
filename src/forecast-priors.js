@@ -68,6 +68,7 @@ function forecastPhPrior(events,sample,local){
 function historicalForecastBand(p,t){
  if(p?.tablet_context&&!(p.key==='ph'&&p.chemistry?.estimated_cya))return null;
  if(!p?.historical_prior||!p.points?.length||t<p.points[0].t||t>(p.kind==='balance'?p.horizon:Infinity)||t>=Math.min(p.forecast_stop??Infinity,p.soak_range_start??Infinity))return null;
+ const adaptive=adaptiveHistoricalBand(p,t);if(adaptive)return adaptive;
  if(p.key==='ph'){
   const values=[0,2].flatMap(f=>[-PH_GAS.measurement_ph,PH_GAS.measurement_ph].map(delta=>phGasScenarioValue(p,t,f,f,delta))).filter(x=>x!=null);
   const center=chartProjectionValue(p,t);if(!values.length||!Number.isFinite(center))return null;

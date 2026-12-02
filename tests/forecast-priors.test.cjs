@@ -38,8 +38,7 @@ const onePh=run('balanceProjection([...rows.filter(e=>e.fill_cycle_id!=="novembe
 assert.equal(onePh.historical_prior.local_pairs,1);assert.notEqual(onePh.gasFit.covered,ph.gasFit.covered);
 const learned=run('balanceProjection([...rows.filter(e=>e.id!=="new-jets"),...newPh],"ph",now)');assert.equal(learned.points[0].v,7.7);assert.ok(learned.gasFit.air>0,'idle tests must not erase earlier aeration evidence');
 c.nextTest={...freshFc[0],ph:7.55};
-assert.equal(run('automaticForecastReview(nextTest,rows)?.parameters.fc_ppm'),undefined);
-assert.equal(run('automaticForecastReview(nextTest,rows)?.parameters.ph'),undefined);
+for(const key of ['fc_ppm','ph']){c.reviewKey=key;const review=run('automaticForecastReview(nextTest,rows)?.parameters[reviewKey]');assert.ok(review,'Historical-prior forecasts now support held-out validation');assert.equal(review.prediction_basis.historical_prior,true);assert.ok(review.prediction_basis.reference_sd>0);}
 const rates=run(`(()=>{
  const rows=[{cyaBand:5,k:.1,weight:1},{cyaBand:30,k:.02,weight:1}];
  return [0,5,15,30,35].map(b=>cyaDecayRate(rows,b).k);

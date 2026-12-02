@@ -12,6 +12,7 @@ const acid=dose('qa-rounded-acid',base.id,'2026-11-23T18:46','Leisure Time Spa D
 const bleach=dose('qa-rounded-bleach',base.id,'2026-11-23T18:46','HDX bleach',1/3,'cup',{strength_percent:7.5,calculation:{suggested_amount:.3356,unit:'cup',target_fc_ppm:9}});
 const refill=fill('qa-refill','2026-11-24T16:00',{starting_cya_ppm:0,starting_borates_ppm:0});
 module.exports=[
+ require('./prediction-learning.cjs'),
  // Independent TA check: 2 tbsp = 6 tsp = 1 oz mass at the existing label
  // conversion; 95% NaHSO4 / 120.06 g/mol consumes about 7.5 ppm TA in
  // 395 gal, leaving about 82.5 from the synthetic 90-ppm starting sample.

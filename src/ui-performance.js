@@ -33,6 +33,7 @@ function setupUiPerformance(){
  buildDecayModel=uiPerformanceMemo('buildDecayModel',buildDecayModel);
  acidDoseCalibration=uiPerformanceMemo('acidDoseCalibration',acidDoseCalibration);
  validForecastReviews=uiPerformanceMemo('validForecastReviews',validForecastReviews);
+ predictionErrorLearning=uiPerformanceMemo('predictionErrorLearning',predictionErrorLearning);
  automaticDosePairs=uiPerformanceMemo('automaticDosePairs',automaticDosePairs);
  balanceProjection=uiPerformanceScope(balanceProjection);fcProjection=uiPerformanceScope(fcProjection);
  const charts=renderCharts;renderCharts=uiPerformanceScope(function(...args){const result=charts(...args);if(!args[1]?.target||args[1].target==='trendCharts'){uiChartsDirty=false;uiChartsLast=Date.now()}return result});renderExtras=uiPerformanceScope(renderExtras);

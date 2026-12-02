@@ -27,7 +27,7 @@ c.node={};run('chartUiReadout(node,inspectChartValue({key:"ph",projection:cap,pl
 c.retest={id:'fresh-ph-after-tablets',type:'chemistry',fill_cycle_id:'tablet-ph-fill',timestamp:new Date(c.capNow).toISOString(),ph:7.3,ta_ppm:110};
 assert.equal(run('balanceProjection([...overrange,retest],"ph",capNow).current'),7.3,'A new measured pH resets the estimate');
 c.followup={...c.retest,id:'follow-up-ph',timestamp:new Date(c.capNow+3600000).toISOString(),ph:7.4};
-assert.equal(run('automaticForecastReview(followup,[...overrange,retest])?.parameters.ph'),undefined,'Estimated CYA must not silently train clean forecast confidence');
+const inventoryReview=run('automaticForecastReview(followup,[...overrange,retest])?.parameters.ph');assert.ok(inventoryReview,'A numeric prediction with estimated inventory can be checked, not promoted to clean chemistry');assert.equal(inventoryReview.prediction_basis.estimated_inventory,true);assert.equal(inventoryReview.ph_interval.calibrated,false);
 c.badInventory=[...c.rows,{id:'unknown-dichlor-dose',type:'chemical_addition',fill_cycle_id:'tablet-ph-fill',timestamp:'2026-11-11T18:00',product:'Dichlor',amount:1,unit:'unmeasured scoop'}];
 assert.equal(run('calculatedCya(badInventory,rows.find(e=>e.id==="bounded-start").timestamp).ph_scenario_usable'),false,'The tablet exception cannot hide an unrelated missing-dose problem');
 assert.equal(JSON.stringify(c.rows),original);

@@ -27,6 +27,7 @@ fs.mkdirSync(out,{recursive:true});
      assert.equal(Number.isFinite(model.value),expected.numeric,name+' '+journey.id+' '+key+' forecast availability');
      if(expected.range)assert.ok(model.value>=expected.range[0]&&model.value<=expected.range[1],name+' '+journey.id+' '+key+' expected range');
      if(Number.isFinite(model.value))assert.ok(Number.isFinite(model.display)&&model.home.includes(model.display.toFixed(key==='ta_ppm'?0:1)),name+' '+journey.id+' '+key+' actual Home readout');
+     if(journey.learningChecks!=null){const learning=await page.evaluate(key=>{const e=activeEvents(),p=key==='fc_ppm'?fcProjection(e):balanceProjection(e,key),u=key==='fc_ppm'?fcUncertainty(p,e):key==='ph'?phUncertainty(p,e):taUncertainty(p,e);return u.learning;},key);assert.equal(learning.checks,journey.learningChecks);assert.ok(learning.scale<1,name+' first-check range learning');}
     }
     // This is a touch/mobile journey. WebKit's emulated mouse hit-test can
     // reject the fixed navigation even on the published baseline; a real tap

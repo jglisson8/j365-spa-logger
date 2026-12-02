@@ -28,6 +28,7 @@ function replay(journey,html=fs.readFileSync(path.join(root,'index.html'),'utf8'
    report.parameters[key]=record;
    if(!verify)continue;
    const expected=journey.expected[key],prefix=journey.id+' / '+key;
+   if(journey.learningChecks!=null){const window=key==='fc_ppm'?api.fcWindow(p,journey.events,now):key==='ph'?api.phWindow(p,journey.events,now):api.taWindow(p,journey.events,now);assert.equal(window.learning.checks,journey.learningChecks,prefix+' first held-out check informs the range');assert.ok(window.learning.scale<1,prefix+' consistent evidence gradually narrows model variability');}
    assert.equal(Number.isFinite(p.current),expected.numeric,prefix+' supported/unsupported state');
    if(expected.range)assert.ok(p.current>=expected.range[0]&&p.current<=expected.range[1],prefix+' independent expected range');
    if(expected.conditional)assert.ok(p.tablet_context,prefix+' uncertainty remains explicit');
