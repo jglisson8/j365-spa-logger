@@ -1,0 +1,43 @@
+// Owner phone interactions on synthetic data only; all network calls intercepted.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),engines=require('playwright');
+const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+(async()=>{
+ for(const engine of (process.env.QA_BROWSER||'chromium,webkit').split(',')){
+  assert.ok(['chromium','webkit'].includes(engine));const browser=await engines[engine].launch();
+  try{
+   const context=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'}),page=await context.newPage(),errors=[],writes=[];
+   page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{errors.push(d.message());await d.dismiss()});
+   await page.clock.install({time:new Date('2026-11-20T20:00:00Z')});
+   await page.addInitScript(()=>{localStorage.setItem('j365_v1_migrated','1');localStorage.setItem('j365_spa_events_v2','[]');});
+   await context.route('**/*',route=>{
+    const req=route.request(),u=new URL(req.url());assert.equal(u.origin,'https://spa.test');if(req.method()!=='GET')writes.push(u.pathname);
+    if(u.pathname==='/')return route.fulfill({body:html,contentType:'text/html'});
+    if(u.pathname.startsWith('/assets/'))return route.fulfill({path:path.join(root,u.pathname)});
+    return route.fulfill({status:401,json:{error:'Synthetic local-only test'}});
+   });
+   await page.goto('https://spa.test/');await page.locator('[data-tab="chemistry"]').tap();
+   assert.equal(await page.evaluate(()=>appHasUnsavedWork()),false);
+   await page.locator('#quickLogDose').tap();await page.locator('#quickLogDose').tap();assert.equal(await page.locator('#doses .dose-row').count(),1);assert.equal(await page.locator('#doses .amount').evaluate(el=>el===document.activeElement),true);
+   await page.locator('#doses .amount').fill('.333');await page.locator('#doses .unit').selectOption('cup');
+   if(await page.locator('#mobileInputDone').isVisible())await page.locator('#mobileInputDone').tap();
+   await page.locator('#doses .dose-row').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-entry-dose-only.png')});
+   const save=page.locator('#chemistryForm button[type="submit"]');assert.equal(await save.textContent(),'Save dose');await save.tap();
+   assert.equal(await page.evaluate(()=>read().filter(e=>e.type==='chemical_addition').length),1);assert.equal(await page.evaluate(()=>read().filter(e=>e.type==='chemistry').length),0);
+   await page.locator('#fc').fill('1.8');await page.locator('#useBleach').tap();
+   await page.locator('#calculatedActualAmount').fill('.5');await page.locator('#calculatedActualUnit').selectOption('cup');
+   await page.locator('#actualDoseAdded').check();if(await page.locator('#mobileInputDone').isVisible())await page.locator('#mobileInputDone').tap();
+   assert.equal(await save.textContent(),'Save test + dose');assert.equal(await page.evaluate(()=>read().length),1,'Calculation/confirmation alone cannot record');
+   await page.locator('#calculatedDoseConfirm').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-entry-test-dose.png')});
+   await save.tap();const saved=await page.evaluate(()=>read());assert.equal(saved.filter(e=>e.type==='chemical_addition').length,2);assert.equal(saved.filter(e=>e.type==='chemistry').length,1);
+   const dose=saved.filter(e=>e.type==='chemical_addition').at(-1);assert.equal(dose.amount,.5);assert.equal(dose.unit,'cup');assert.ok(dose.calculation.suggested_amount>0);assert.equal(await page.locator('#calculatedActualAmount').count(),0);
+   assert.match(await page.locator('#appSaveNotice').textContent(),/Saved 1 test \+ 1 dose/);
+   await page.locator('#undoLastSave').tap();assert.equal(await page.evaluate(()=>activeEvents().length),1,'Undo reverses the whole test+dose batch');
+   await page.setViewportSize({width:852,height:393});await page.locator('#quickLogDose').tap();
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal overflow in landscape');
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-entry-landscape.png')});
+   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+   console.log('PASS '+engine+': phone dose-only/test+dose, actual checkbox, units, single Save, atomic Undo, portrait/landscape and no remote writes');
+   await context.close();
+  }finally{await browser.close();}
+ }
+})().catch(e=>{console.error(e);process.exitCode=1});

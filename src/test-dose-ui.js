@@ -1,0 +1,85 @@
+// Owner entry presentation only. Existing calculators, frozen product snapshots,
+// actual-dose validation, one-save pipeline and Undo remain authoritative.
+function setupTestDoseUi(){
+  if(typeof document==='undefined'||!document.querySelector)return;
+  const form=$('chemistryForm'),section=$('recommendations')?.closest('details');
+  if(!form||!section||$('quickLogDose'))return;
+  section.id='doseEntrySection';
+  const setText=(node,text)=>{if(node&&node.textContent!==text)node.textContent=text;};
+  setText(section.querySelector('summary'),'Doses & calculators');
+  setText(section.querySelector('.help'),'Calculate from your test, or enter a dose directly. Only record chemicals you actually added.');
+  // Actual entries come first. Dose-only logging should not scroll through
+  // targets, acid-demand instructions and an empty calculator to reach Amount.
+  const calc=form.querySelector('.calcbox'),calculatorDetails=document.createElement('details');
+  calculatorDetails.id='entryCalculators';calculatorDetails.innerHTML='<summary>Calculate from a test</summary>';
+  const baking=$('bakingMode')?.closest('details');
+  calc.before(calculatorDetails);calculatorDetails.append(calc);if(baking)calculatorDetails.append(baking);
+  section.append(calculatorDetails);
+  setText($('doses').previousElementSibling,'Actual additions');
+  const shortcuts=document.createElement('div');shortcuts.className='entry-shortcuts';shortcuts.innerHTML='<button type="button" class="secondary" id="quickLogDose">+ Log a dose</button><span class="help">No test required</span>';
+  form.prepend(shortcuts);
+  const reveal=field=>{for(let parent=field?.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;field?.scrollIntoView?.({behavior:'smooth',block:'center'});field?.focus({preventScroll:true});};
+  $('quickLogDose').onclick=()=>{
+    // Repeated shortcut taps must not accumulate blank, required dose rows.
+    let row=[...$('doses').children].find(row=>row.classList.contains('dose-row')&&!row.querySelector('.amount').value);
+    if(!row){addDose();row=$('doses').lastElementChild;}
+    reveal(row.querySelector('.amount'));
+  };
+  const decorateRow=row=>{
+    if(!row||row.dataset.entryCard)return;
+    row.dataset.entryCard='true';row.classList.add('actual-dose-card');
+    const amount=row.querySelector('.amount'),amountLabel=amount?.previousElementSibling;
+    setText(amountLabel,'Amount actually added');
+    row.querySelector('.remove').addEventListener('click',()=>refresh());
+  };
+  const decoratePending=()=>{
+    const panel=$('calculatedActualAmount')?.closest('#calculatedDoseConfirm');
+    if(!panel||$('actualDoseAdded'))return;
+    panel.classList.add('actual-dose-card');
+    setText(panel.querySelector('strong'),panel.querySelector('strong').textContent.replace('Confirm dose ·','Dose to record ·'));
+    const help=panel.querySelector('.help');setText(help,'Record only what you added. Changing units keeps your number unchanged.');
+    const check=document.createElement('label');check.className='actual-dose-check';check.innerHTML='<input id="actualDoseAdded" type="checkbox"> <span>I added this dose</span>';
+    panel.insertBefore(check,$('confirmActualDose'));
+    // Keep the established staging action for multiple calculated additions,
+    // but the ordinary path is checkbox + the one final Save, not two saves.
+    setText($('confirmActualDose'),'Keep dose & calculate another');
+    setText($('cancelActualDose'),'Remove dose');
+    const cancel=$('cancelActualDose').onclick;$('cancelActualDose').onclick=()=>{cancel();refresh();};
+    const confirmDose=$('confirmActualDose').onclick;$('confirmActualDose').onclick=()=>{confirmDose();refresh();};
+    $('actualDoseAdded').addEventListener('change',refresh);
+    reveal($('calculatedActualAmount'));
+  };
+  const refresh=()=>{
+    decoratePending();for(const row of $('doses').children)decorateRow(row);
+    const m=calculatorMeasurements(),hasTest=Object.keys(m).length>0,count=$('doses').querySelectorAll('.dose-row').length+Number(!!$('calculatedActualAmount'));
+    setText(form.querySelector('button[type="submit"]'),hasTest?(count?'Save test + '+(count===1?'dose':'doses'):'Save test'):count?(count===1?'Save dose':'Save doses'):'Save entry');
+    setText($('addDose'),count?'+ Another dose':'+ Enter actual dose');
+    setText($('entryReviewBody')?.querySelector('.help'),'Review your readings and actual additions. Nothing records until you press Save.');
+  };
+  const originalAdd=addDose;addDose=function(...args){const result=originalAdd(...args);refresh();return result;};
+  const originalConfirm=confirmCalculatedDose;confirmCalculatedDose=function(...args){const result=originalConfirm(...args);refresh();return result;};
+  const originalCalculate=calculate;calculate=function(...args){const result=originalCalculate(...args);refresh();return result;};
+  // Capture the existing submit guard, not the underlying core handler. All
+  // timestamp/fill checks and atomic-save safeguards still run unchanged.
+  const originalSubmit=form.onsubmit;
+  form.onsubmit=function(e){
+    e.preventDefault();
+    if($('calculatedActualAmount')&&$('actualDoseAdded')?.checked){
+      $('confirmActualDose').click();
+      if($('calculatedActualAmount'))return; // Validation failed; retain draft.
+    }
+    const result=originalSubmit.call(this,e);refresh();return result;
+  };
+  for(const name of ['input','change'])form.addEventListener(name,e=>{
+    // Show relevant suggestions without requiring the user to discover a
+    // closed calculator. Opening a section never stages or records a dose.
+    if(['fc','ph','acidDrops','ta'].includes(e.target.id)&&e.target.value!==''){section.open=true;calculatorDetails.open=true;}
+    refresh();
+  });
+  new MutationObserver(refresh).observe($('doses'),{childList:true});
+  new MutationObserver(refresh).observe($('recommendations'),{childList:true});
+  const style=document.createElement('style');style.textContent='.entry-shortcuts{display:flex;align-items:center;gap:12px;margin:0 0 14px}.entry-shortcuts button{width:auto;margin:0;min-height:44px}.entry-shortcuts .help{margin:0}.actual-dose-card{border:1px solid #42666e;border-radius:12px;padding:14px;margin:12px 0;background:#142d37}.actual-dose-check{display:flex;align-items:center;gap:10px;min-height:48px;font-weight:650}.actual-dose-check input{width:22px;height:22px;margin:0;flex:none}.actual-dose-card>button{width:auto;min-height:44px;margin-right:8px}.actual-dose-card>strong{display:block;margin-bottom:8px}';document.head.append(style);
+  refresh();
+  // Newly installed optional controls are clean, not an unsaved user draft.
+  appWorkflowState?.baselines.set(form,appWorkflowState.signature(form));
+}

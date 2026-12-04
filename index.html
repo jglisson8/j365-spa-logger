@@ -146,7 +146,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.77.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.78.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -307,7 +307,7 @@ function warnRepeatedTest(ts,m){const recent=activeEvents().find(e=>e.type==='ch
 function convertActualDose(product,amount,from,to){if(from===to)return amount;const volume={'fl oz':29.57352,tbsp:14.78676,tsp:4.92892,cup:236.58816,mL:1};if(volume[from]&&volume[to])return amount*volume[from]/volume[to];const grams=balanceDoseMass({...((profileForChoice(product)?.legacy_reference)?{product}:productIdentity(product)),amount,unit:from});if(grams==null)return null;if(to==='grams')return grams;if(to==='oz by weight')return grams/28.3495;const perUnit=balanceDoseMass({...((profileForChoice(product)?.legacy_reference)?{product}:productIdentity(product)),amount:1,unit:to});return perUnit>0?grams/perUnit:null}
 function focusPendingCalculatedDose(){const input=$('calculatedActualAmount');if(!input)return;for(let parent=input.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;input.scrollIntoView?.({behavior:'smooth',block:'center'});input.focus({preventScroll:true});}
 function confirmCalculatedDose(product,suggested,unit){
- if($('calculatedActualAmount')){alert('Finish the dose already awaiting confirmation: tap Add to draft or Cancel first. Your entered amount is unchanged.');focusPendingCalculatedDose();return false;}
+ if($('calculatedActualAmount')){alert('Finish the dose already awaiting confirmation: keep it in this entry or remove it before choosing another. Your entered amount is unchanged.');focusPendingCalculatedDose();return false;}
  const existing=$('calculatedDoseConfirm');if(existing)existing.remove();
  const profile=profileForChoice(product);if(!profile){alert('Select a saved product before calculating.');return}const ts=timestamp($('chemistryForm')),m=calculatorMeasurements(),notes=text($('chemNotes').value),prior=findCalculatorTest(ts,m),panel=document.createElement('div');
  const calculation={volume_gallons:VOLUME_GAL,suggested_amount:suggested,unit,source_measurements:m,measurement_timestamp:ts,target_fc_ppm:num($('targetFc').value),target_ph:num($('targetPh').value)};
@@ -2361,11 +2361,12 @@ function setupAppWorkflow(){
   const review=()=>{
     const m=calculatorMeasurements(),measurements=Object.keys(m).filter(k=>['fc_ppm','cc_ppm','ph','ph_bounds','ta_ppm','ch_ppm','cya_ppm'].includes(k));
     const pending=$('calculatedActualAmount'),rows=[...$('doses').querySelectorAll('.dose-row')],parts=measurements.map(k=>(k==='ph_bounds'?'pH 8+':({fc_ppm:'FC',cc_ppm:'CC',ta_ppm:'TA',ch_ppm:'CH',cya_ppm:'CYA',ph:'pH'}[k]+' '+m[k])));
-    if(pending)parts.push('Dose awaiting confirmation: '+(pending.value||'Amount needed')+' '+$('calculatedActualUnit').value+' · tap Add to draft or Cancel');
+    if(pending)parts.push(($('actualDoseAdded')?.checked?'Actual dose ready to save: ':'Dose awaiting confirmation: ')+(pending.value||'Amount needed')+' '+$('calculatedActualUnit').value);
     for(const row of rows)parts.push((row.querySelector('.amount').value||'Amount needed')+' '+row.querySelector('.unit').value+' '+row.querySelector('.product').selectedOptions[0]?.textContent+' · '+row.querySelector('.doseTime').value);
-    summary.hidden=!parts.length;summary.querySelector('summary').textContent='Review entry · '+measurements.length+' reading'+(measurements.length===1?'':'s')+' / '+rows.length+' addition'+(rows.length===1?'':'s');
-    $('entryReviewBody').innerHTML='<p class="help">Test first, then additions at their recorded times. Nothing saves until Save test / additions.</p>'+parts.map(s=>'<p>'+esc(s)+'</p>').join('');
-    const status=$('draftStatus');if(status)status.textContent=parts.length?measurements.length+' reading'+(measurements.length===1?'':'s')+' · '+rows.length+' addition'+(rows.length===1?'':'s')+(pending?' · dose awaiting confirmation':'')+' · not saved':'';
+    const doseCount=rows.length+Number(!!pending);
+    summary.hidden=!parts.length;summary.querySelector('summary').textContent='Review entry · '+measurements.length+' reading'+(measurements.length===1?'':'s')+' / '+doseCount+' addition'+(doseCount===1?'':'s');
+    $('entryReviewBody').innerHTML='<p class="help">Review your readings and actual additions. Nothing records until you press Save.</p>'+parts.map(s=>'<p>'+esc(s)+'</p>').join('');
+    const status=$('draftStatus');if(status)status.textContent=parts.length?measurements.length+' reading'+(measurements.length===1?'':'s')+' · '+doseCount+' addition'+(doseCount===1?'':'s')+(pending&&!$('actualDoseAdded')?.checked?' · dose awaiting confirmation':'')+' · not saved':'';
   };
   $('chemistryForm').addEventListener('input',review);$('chemistryForm').addEventListener('change',review);new MutationObserver(review).observe($('doses'),{childList:true,subtree:true});new MutationObserver(review).observe($('recommendations'),{childList:true,subtree:true});review();
   for(const form of forms)for(const type of ['input','change'])form.addEventListener(type,e=>{if(e.target.matches('.date,.time'))dateDirty.add(form);});
@@ -2384,7 +2385,7 @@ function setupAppWorkflow(){
       queueMicrotask(()=>{resetBaseline(form);review();});
       clearUndo();
       if(!fresh.some(e=>e.type==='water_change'&&e.full||e.aeration_session_id)){
-        undoBatch={ids:fresh.map(e=>e.id),until:Date.now()+15000};notice.querySelector('span').textContent='Saved on this device · '+fresh.length+' entr'+(fresh.length===1?'y':'ies');notice.hidden=false;$('toast').textContent='';undoTimer=setTimeout(clearUndo,15000);
+        undoBatch={ids:fresh.map(e=>e.id),until:Date.now()+15000};const tests=fresh.filter(e=>e.type==='chemistry').length,doses=fresh.filter(e=>e.type==='chemical_addition').length;notice.querySelector('span').textContent=form.id==='chemistryForm'&&(tests||doses)?'Saved '+[tests?tests+' test'+(tests===1?'':'s'):'',doses?doses+' dose'+(doses===1?'':'s'):''].filter(Boolean).join(' + ')+' · on this device':'Saved on this device · '+fresh.length+' entr'+(fresh.length===1?'y':'ies');notice.hidden=false;$('toast').textContent='';undoTimer=setTimeout(clearUndo,15000);
       }
     }
     return result;
@@ -2398,7 +2399,7 @@ function setupAppWorkflow(){
   };
   // Stop repeated taps during async service saves; original validations and
   // confirmation callbacks still decide whether a save is allowed.
-  for(const form of forms){const submit=form.onsubmit;let submitting=false;form.onsubmit=function(e){e.preventDefault();if(form.id==='chemistryForm'&&$('calculatedActualAmount')){review();alert('A dose is awaiting confirmation. Tap Add to draft to include it, or Cancel to save without it. Your readings and dose have not been saved or cleared.');focusPendingCalculatedDose();return;}if(submitting)return;submitting=true;const button=form.querySelector('button[type="submit"]'),generation=savedGeneration.get(form)||0;if(button)button.disabled=true;const done=()=>{submitting=false;if(button)button.disabled=false;if((savedGeneration.get(form)||0)>generation){resetBaseline(form);review();}};try{const result=submit.call(this,e);if(result?.then)return result.finally(done);done();return result;}catch(error){done();throw error;}};}
+  for(const form of forms){const submit=form.onsubmit;let submitting=false;form.onsubmit=function(e){e.preventDefault();if(form.id==='chemistryForm'&&$('calculatedActualAmount')){review();alert('A dose is awaiting confirmation. Check “I added this dose” after adding it, or remove the dose to save only your test. Nothing has been saved or cleared.');focusPendingCalculatedDose();return;}if(submitting)return;submitting=true;const button=form.querySelector('button[type="submit"]'),generation=savedGeneration.get(form)||0;if(button)button.disabled=true;const done=()=>{submitting=false;if(button)button.disabled=false;if((savedGeneration.get(form)||0)>generation){resetBaseline(form);review();}};try{const result=submit.call(this,e);if(result?.then)return result.finally(done);done();return result;}catch(error){done();throw error;}};}
   // Restore a convenient service activity after the original form.reset().
   $('maintenanceForm').addEventListener('reset',()=>queueMicrotask(()=>{if(safeActivity(prefs.service)){$('maintenanceActivity').value=prefs.service;maintenanceUI();}resetBaseline($('maintenanceForm'));}));
   // Account detail belongs in Service; routine state stays as one compact badge.
@@ -2416,6 +2417,91 @@ function setupAppWorkflow(){
   }
   const style=document.createElement('style');style.textContent='.entry-review{margin:10px 0;font-size:12px}.entry-review p{margin:6px 0}#appSaveNotice{position:fixed;bottom:calc(var(--app-nav-height,76px) + 86px);left:50%;transform:translateX(-50%);z-index:40;max-width:calc(100% - 24px);width:max-content;padding:8px 12px;background:#142d32;border:1px solid #4c786e;border-radius:12px;color:#adf0de;font-size:13px;box-shadow:0 5px 25px #0005}#appSaveNotice button{margin-left:8px;min-height:40px}.app-ui .status{background:transparent;border:0;justify-content:flex-end;padding:0;margin:0 0 6px}.app-sync-button{background:transparent;border:0;font-size:11px;padding:6px;color:#aac4ce}.chart-readout[data-pinned="true"]{border-color:#79d6c2}';document.head.append(style);
   return {resetBaseline,review};
+}
+// Owner entry presentation only. Existing calculators, frozen product snapshots,
+// actual-dose validation, one-save pipeline and Undo remain authoritative.
+function setupTestDoseUi(){
+  if(typeof document==='undefined'||!document.querySelector)return;
+  const form=$('chemistryForm'),section=$('recommendations')?.closest('details');
+  if(!form||!section||$('quickLogDose'))return;
+  section.id='doseEntrySection';
+  const setText=(node,text)=>{if(node&&node.textContent!==text)node.textContent=text;};
+  setText(section.querySelector('summary'),'Doses & calculators');
+  setText(section.querySelector('.help'),'Calculate from your test, or enter a dose directly. Only record chemicals you actually added.');
+  // Actual entries come first. Dose-only logging should not scroll through
+  // targets, acid-demand instructions and an empty calculator to reach Amount.
+  const calc=form.querySelector('.calcbox'),calculatorDetails=document.createElement('details');
+  calculatorDetails.id='entryCalculators';calculatorDetails.innerHTML='<summary>Calculate from a test</summary>';
+  const baking=$('bakingMode')?.closest('details');
+  calc.before(calculatorDetails);calculatorDetails.append(calc);if(baking)calculatorDetails.append(baking);
+  section.append(calculatorDetails);
+  setText($('doses').previousElementSibling,'Actual additions');
+  const shortcuts=document.createElement('div');shortcuts.className='entry-shortcuts';shortcuts.innerHTML='<button type="button" class="secondary" id="quickLogDose">+ Log a dose</button><span class="help">No test required</span>';
+  form.prepend(shortcuts);
+  const reveal=field=>{for(let parent=field?.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;field?.scrollIntoView?.({behavior:'smooth',block:'center'});field?.focus({preventScroll:true});};
+  $('quickLogDose').onclick=()=>{
+    // Repeated shortcut taps must not accumulate blank, required dose rows.
+    let row=[...$('doses').children].find(row=>row.classList.contains('dose-row')&&!row.querySelector('.amount').value);
+    if(!row){addDose();row=$('doses').lastElementChild;}
+    reveal(row.querySelector('.amount'));
+  };
+  const decorateRow=row=>{
+    if(!row||row.dataset.entryCard)return;
+    row.dataset.entryCard='true';row.classList.add('actual-dose-card');
+    const amount=row.querySelector('.amount'),amountLabel=amount?.previousElementSibling;
+    setText(amountLabel,'Amount actually added');
+    row.querySelector('.remove').addEventListener('click',()=>refresh());
+  };
+  const decoratePending=()=>{
+    const panel=$('calculatedActualAmount')?.closest('#calculatedDoseConfirm');
+    if(!panel||$('actualDoseAdded'))return;
+    panel.classList.add('actual-dose-card');
+    setText(panel.querySelector('strong'),panel.querySelector('strong').textContent.replace('Confirm dose ·','Dose to record ·'));
+    const help=panel.querySelector('.help');setText(help,'Record only what you added. Changing units keeps your number unchanged.');
+    const check=document.createElement('label');check.className='actual-dose-check';check.innerHTML='<input id="actualDoseAdded" type="checkbox"> <span>I added this dose</span>';
+    panel.insertBefore(check,$('confirmActualDose'));
+    // Keep the established staging action for multiple calculated additions,
+    // but the ordinary path is checkbox + the one final Save, not two saves.
+    setText($('confirmActualDose'),'Keep dose & calculate another');
+    setText($('cancelActualDose'),'Remove dose');
+    const cancel=$('cancelActualDose').onclick;$('cancelActualDose').onclick=()=>{cancel();refresh();};
+    const confirmDose=$('confirmActualDose').onclick;$('confirmActualDose').onclick=()=>{confirmDose();refresh();};
+    $('actualDoseAdded').addEventListener('change',refresh);
+    reveal($('calculatedActualAmount'));
+  };
+  const refresh=()=>{
+    decoratePending();for(const row of $('doses').children)decorateRow(row);
+    const m=calculatorMeasurements(),hasTest=Object.keys(m).length>0,count=$('doses').querySelectorAll('.dose-row').length+Number(!!$('calculatedActualAmount'));
+    setText(form.querySelector('button[type="submit"]'),hasTest?(count?'Save test + '+(count===1?'dose':'doses'):'Save test'):count?(count===1?'Save dose':'Save doses'):'Save entry');
+    setText($('addDose'),count?'+ Another dose':'+ Enter actual dose');
+    setText($('entryReviewBody')?.querySelector('.help'),'Review your readings and actual additions. Nothing records until you press Save.');
+  };
+  const originalAdd=addDose;addDose=function(...args){const result=originalAdd(...args);refresh();return result;};
+  const originalConfirm=confirmCalculatedDose;confirmCalculatedDose=function(...args){const result=originalConfirm(...args);refresh();return result;};
+  const originalCalculate=calculate;calculate=function(...args){const result=originalCalculate(...args);refresh();return result;};
+  // Capture the existing submit guard, not the underlying core handler. All
+  // timestamp/fill checks and atomic-save safeguards still run unchanged.
+  const originalSubmit=form.onsubmit;
+  form.onsubmit=function(e){
+    e.preventDefault();
+    if($('calculatedActualAmount')&&$('actualDoseAdded')?.checked){
+      $('confirmActualDose').click();
+      if($('calculatedActualAmount'))return; // Validation failed; retain draft.
+    }
+    const result=originalSubmit.call(this,e);refresh();return result;
+  };
+  for(const name of ['input','change'])form.addEventListener(name,e=>{
+    // Show relevant suggestions without requiring the user to discover a
+    // closed calculator. Opening a section never stages or records a dose.
+    if(['fc','ph','acidDrops','ta'].includes(e.target.id)&&e.target.value!==''){section.open=true;calculatorDetails.open=true;}
+    refresh();
+  });
+  new MutationObserver(refresh).observe($('doses'),{childList:true});
+  new MutationObserver(refresh).observe($('recommendations'),{childList:true});
+  const style=document.createElement('style');style.textContent='.entry-shortcuts{display:flex;align-items:center;gap:12px;margin:0 0 14px}.entry-shortcuts button{width:auto;margin:0;min-height:44px}.entry-shortcuts .help{margin:0}.actual-dose-card{border:1px solid #42666e;border-radius:12px;padding:14px;margin:12px 0;background:#142d37}.actual-dose-check{display:flex;align-items:center;gap:10px;min-height:48px;font-weight:650}.actual-dose-check input{width:22px;height:22px;margin:0;flex:none}.actual-dose-card>button{width:auto;min-height:44px;margin-right:8px}.actual-dose-card>strong{display:block;margin-bottom:8px}';document.head.append(style);
+  refresh();
+  // Newly installed optional controls are clean, not an unsaved user draft.
+  appWorkflowState?.baselines.set(form,appWorkflowState.signature(form));
 }
 // View-only history filtering. Never pass filtered rows into models or sync.
 const HISTORY_CATEGORIES=[['all','All activity'],['tests','Tests'],['additions','Chemical additions'],['soaks','Soaks'],['service','Service'],['water','Water changes / top-offs'],['notes','Notes / other']];
@@ -3852,6 +3938,7 @@ migrateLegacy();fillNow();render();calculate();connect();
 setupAppUi();
 setupRefillStartup();
 setupAppWorkflow();
+setupTestDoseUi();
 setupHistoryFilters();
 setupGuestMode();
 setupEventSync();
