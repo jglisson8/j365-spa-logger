@@ -30,7 +30,7 @@ assert.ok(h.run('actionAlerts(ctx).some(a=>a.key==="ta_ppm")'),'Treatment interf
 assert.equal(h.run('buildActionPlan(ctx).cards.some(c=>c.id.startsWith("balance"))'),false,'The high-chlorine treatment hold remains');
 // A deferred recommendation does not conceal the independent alert summary.
 h.c.ctx=context;h.run('actionContext=()=>ctx;renderActionGuidance()');
-let html=h.element('nextActions').innerHTML;assert.ok(html.indexOf('data-action-alert="ta_ppm"')<html.indexOf('Other suggestions'));
+let html=h.element('nextActions').innerHTML;assert.ok(html.indexOf('data-action-alert="ta_ppm"')<html.indexOf('<article'),'Independent TA alert precedes both upfront action cards');
 h.run('localStorage.setItem("j365_deferred_actions_v1",JSON.stringify(buildActionPlan(ctx).cards.map(c=>({id:c.id,signature:actionSignature(ctx,c.id)}))));renderActionGuidance()');
 html=h.element('nextActions').innerHTML;assert.match(html,/data-action-alert="ta_ppm"/);assert.match(html,/Suggestions deferred/);assert.doesNotMatch(html,/Things look good/);
 h.c.ctx={...context,facts:{...context.facts,ph:fact(7.4),fc_ppm:fact(5),ta_ppm:fact(110)}};h.run('renderActionGuidance()');
