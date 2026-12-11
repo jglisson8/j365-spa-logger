@@ -16,6 +16,38 @@
   <div class="brand"><span class="brand-mark logo-mark" aria-hidden="true"><img alt="" src="assets/spa-mountain-logo.png?v=b3f5dd956a0b" width="100" height="84"></span><div><p class="eyebrow">PERSONAL WATER CARE</p><h1>J-365 <span>Spa Log</span></h1></div><span class="brand-model">395 GAL</span></div>
   <p class="muted">Your water, soaks, and maintenance</p>
   <div class="status"><span id="identity">Checking secure connection…</span><strong id="syncState" class="warn">Local</strong></div>
+  <a id="startupSignIn" href="https://j365-spa-sync.jglisson8.workers.dev/" hidden style="display:inline-flex;align-items:center;min-height:44px;color:#9fe5da;text-underline-offset:3px">Open secure app</a>
+  <p id="startupConnectionNotice" class="help" role="status" hidden></p>
+  <script id="connectionFallback">
+  // Keep connection recovery independent of the large application script. No
+  // storage access, OAuth redirects, API requests or record changes here.
+  (()=>{
+    const link=document.getElementById('startupSignIn'),notice=document.getElementById('startupConnectionNotice');
+    const worker=location.origin==='https://j365-spa-sync.jglisson8.workers.dev'&&location.pathname==='/';
+    const pages=location.origin==='https://jglisson8.github.io'&&location.pathname.startsWith('/j365-spa-logger/');
+    if(!worker&&!pages)return;
+    link.hidden=false;
+    if(worker){link.href='/auth/start';link.textContent='Sign in with GitHub';}
+    else{link.target='_blank';link.rel='noopener noreferrer';link.title='Records saved only on this address stay here.';}
+    let edited=false;
+    document.addEventListener('input',()=>{edited=true;},true);
+    document.addEventListener('change',()=>{edited=true;},true);
+    link.addEventListener('click',e=>{
+      let dirty=edited;
+      try{dirty=dirty||typeof appHasUnsavedWork==='function'&&appHasUnsavedWork();}catch{dirty=true;}
+      if(dirty){e.preventDefault();alert('Save or finish your unsaved work before signing in. Your entry has not been cleared.');}
+    });
+    const stalled=()=>{
+      if(link.hidden)return;
+      const identity=document.getElementById('identity');
+      if(identity?.textContent==='Checking secure connection…')identity.textContent='Connection not established';
+      notice.textContent='App setup did not finish. Save any unfinished entry before signing in or reloading. Your saved records have not been cleared.';notice.hidden=false;
+    };
+    window.addEventListener('error',stalled);
+    window.addEventListener('j365-startup-interrupted',stalled);
+    setTimeout(stalled,22000);
+  })();
+  </script>
   <p class="help" id="backupStatus"></p>
   <section class="panel tab" id="tab-home"><h2 style="margin-top:0">Your spa today</h2><div id="fillSummary"></div><p id="nextService" class="help"></p><div class="three"><button class="primary" data-go="soak">Log soak</button><button class="primary" data-go="chemistry">Test water / dose</button><button class="primary" data-go="maintenance">Maintenance</button></div><details style="margin-top:18px"><summary>Maintenance due dates</summary><div id="maintenanceDue"></div></details></section>
   <section class="panel tab" id="tab-trends" hidden><h2>Water trends</h2><label for="trendWindow">Show</label><select id="trendWindow"><option value="7">Last week</option><option value="14" selected>Last two weeks</option><option value="fill">Current fill</option></select><label class="inline"><input id="trendActivity" type="checkbox">Show activity (soaks and additions)</label><div class="two"><div><label for="fcTarget">FC target (ppm)</label><input id="fcTarget" type="number" min="0.1" max="10" step="0.1" value="5"></div><div><label for="fcMinimum">FC minimum / test threshold (ppm)</label><input id="fcMinimum" type="number" min="0.1" max="10" step="0.1" value="3"></div></div><p class="help">Green: measured history. Purple dashed: estimate. Red: lower threshold. Forecasts are estimates, not water-safety guarantees.</p><div id="trendCharts"></div><p class="help">Tap any chart to expand and change its time range. Squares have unknown times; triangles show pH limits.</p><p id="trendDetail" class="help" aria-live="polite"></p></section>
@@ -146,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.80.2',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.80.3',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -2465,6 +2497,8 @@ function setupAppWorkflow(){
     link.onclick=e=>{if(isSignIn()){guardSignIn(e);return;}e.preventDefault();setTab('maintenance');settings.open=true;settings.scrollIntoView?.({behavior:'smooth',block:'center'});};
     $('identity').addEventListener('click',e=>{if(e.target.closest('a[href="/auth/start"]'))guardSignIn(e);});
     new MutationObserver(refreshLink).observe($('syncState'),{childList:true,characterData:true,subtree:true});refreshLink();
+    // Retire the independent startup escape hatch only once its replacement exists.
+    if($('startupSignIn'))$('startupSignIn').hidden=true;
     const signInStyle=document.createElement('style');signInStyle.textContent='.app-sync-button{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;gap:10px}.app-sync-button.is-sign-in #appSignInLabel{font-size:13px;color:#9fe5da;text-decoration:underline;text-underline-offset:3px}.app-sync-button:focus-visible{outline:2px solid #79d6c2;outline-offset:3px;border-radius:5px}';document.head.append(signInStyle);
   }
   const style=document.createElement('style');style.textContent='.entry-review{margin:10px 0;font-size:12px}.entry-review p{margin:6px 0}#appSaveNotice{position:fixed;bottom:calc(var(--app-nav-height,76px) + 86px);left:50%;transform:translateX(-50%);z-index:40;max-width:calc(100% - 24px);width:max-content;padding:8px 12px;background:#142d32;border:1px solid #4c786e;border-radius:12px;color:#adf0de;font-size:13px;box-shadow:0 5px 25px #0005}#appSaveNotice button{margin-left:8px;min-height:40px}.app-ui .status{background:transparent;border:0;justify-content:flex-end;padding:0;margin:0 0 6px}.app-sync-button{background:transparent;border:0;font-size:11px;padding:6px;color:#aac4ce}.chart-readout[data-pinned="true"]{border-color:#79d6c2}';document.head.append(style);
@@ -4164,7 +4198,15 @@ body.app-ui.keyboard-open input,body.app-ui.keyboard-open textarea{scroll-margin
 }
 // END GENERATED APP UI
 setupUiPerformance();
+try{
 migrateLegacy();fillNow();render();calculate();connect();
+}catch(error){
+  // A local rendering/calculation failure must not prevent authentication.
+  // Keep the recovery message visible; do not pretend all features loaded.
+  console.error('Initial app view did not finish',error);
+  window.dispatchEvent(new Event('j365-startup-interrupted'));
+  connect();
+}
 setupAppUi();
 setupRefillStartup();
 setupAppWorkflow();
