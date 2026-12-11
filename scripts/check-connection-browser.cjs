@@ -8,7 +8,7 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    const origin=scenario==='pages'?'https://jglisson8.github.io':'https://j365-spa-sync.jglisson8.workers.dev',url=origin+(scenario==='guest'?'/guest':'/');
    const context=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'}),page=await context.newPage(),errors=[],alerts=[],writes=[];
    page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{alerts.push(d.message());await d.dismiss()});await page.clock.install({time:new Date('2026-12-11T20:00:00Z')});
-   await page.addInitScript(({KEY,records})=>{localStorage.setItem('j365_v1_migrated','1');localStorage.setItem(KEY,records);},{KEY,records});
+   await page.addInitScript(({KEY,records,scenario})=>{localStorage.setItem('j365_v1_migrated','1');localStorage.setItem(KEY,records);if(['pages','guest'].includes(scenario))localStorage.setItem('j365_owner_signed_in_v1','1');},{KEY,records,scenario});
    await context.route('**/*',route=>{const req=route.request(),u=new URL(req.url());assert.equal(u.origin,origin);if(req.method()!=='GET')writes.push(u.pathname);if(u.pathname==='/'||u.pathname==='/guest')return route.fulfill({body:html,contentType:'text/html'});if(u.pathname.startsWith('/assets/'))return route.fulfill({path:path.join(root,u.pathname)});if(scenario==='pending'&&u.pathname==='/api/me')return;return route.fulfill({status:401,json:{error:'Isolated signed-out session'}});});
    try{
     await page.goto(url);const label=page.locator('#appSignInLabel'),link=page.locator('#appSyncLink');
