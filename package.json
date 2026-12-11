@@ -1,6 +1,6 @@
 {
   "name": "j365-spa-logger",
-  "version": "6.78.0",
+  "version": "6.79.0",
   "private": true,
   "description": "Static spa logger regression tooling; no production runtime dependencies",
   "engines": {
@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "node scripts/test.cjs",
-    "test:browser": "node scripts/check-forecast-browser.cjs && node scripts/check-refill-aeration-browser.cjs && node scripts/check-guest-model-browser.cjs && node scripts/check-history-recovery-browser.cjs && node scripts/check-test-dose-browser.cjs",
+    "test:browser": "node scripts/check-forecast-browser.cjs && node scripts/check-refill-aeration-browser.cjs && node scripts/check-guest-model-browser.cjs && node scripts/check-history-recovery-browser.cjs && node scripts/check-test-dose-browser.cjs && node scripts/check-quick-care-browser.cjs",
     "qa:report": "node scripts/forecast-qa.cjs",
     "qa:core": "npm run check:generated && node scripts/build-guest-worker.cjs --check && npm test && npm run qa:report",
     "qa": "npm run qa:core && npm run test:browser",

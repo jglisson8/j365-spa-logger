@@ -1,0 +1,73 @@
+// Presentation and draft entry only. No chemistry, model or history mutation.
+function decorateRightNow(panel,context){
+  if(!panel?.querySelectorAll||typeof document.querySelector!=='function')return;
+  const container=panel.querySelector('.current-estimates');if(!container)return;
+  const keys=['fc_ppm','ph','ta_ppm'],values=[...container.querySelectorAll('.estimate-value')],events=activeEvents();
+  const tiles=values.map((value,index)=>{
+    const key=keys[index],fact=context.facts[key],sample=events.find(e=>e.id===fact.id),at=sample?modelTime(sample):null;
+    const minutes=Number.isFinite(at)?Math.max(0,Math.floor((context.now-at)/60000)):null;
+    const age=minutes==null?'No current-fill test':minutes<1?'Tested just now':minutes<60?'Tested '+minutes+' min ago':minutes<1440?'Tested '+Math.floor(minutes/60)+' h ago':'Tested '+Math.floor(minutes/1440)+' d ago';
+    const tile=document.createElement('button');tile.type='button';tile.className='right-now-tile';tile.dataset.currentParameter=key;
+    tile.setAttribute('aria-label',value.textContent+'. '+age+'. Open trend');
+    const detail=document.createElement('small');detail.className='sample-age';detail.textContent=(sample?.measurement_sources?.[key]==='test_strip'||sample?.measurement_method==='test_strip'?'Strip · ':'')+age;
+    if(Number.isFinite(at)){detail.title=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',dateStyle:'medium',timeStyle:'short'}).format(at)+' Mountain time';detail.dataset.sampleId=sample.id;}
+    tile.append(value,detail);tile.onclick=()=>openExpandedChart(key);return tile;
+  });
+  container.replaceChildren(...tiles);
+}
+function doseShortcutLabel(amount,unit){
+  const fractions=[[.25,'¼'],[1/3,'⅓'],[.5,'½'],[2/3,'⅔'],[.75,'¾']];
+  const fraction=fractions.find(([n])=>Math.abs(n-amount)<.000001);
+  return (fraction?fraction[1]:String(amount))+' '+unit;
+}
+function recentDoseAmounts(events,profile,now=Date.now()){
+  if(!profile||profile.archived)return [];
+  const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])):value;
+  const signature=p=>JSON.stringify(stable([p.id,p.revision,p.family,p.form,p.concentration??null,p.density??null]));
+  const matches=e=>{
+    if(e.product_profile)return signature(e.product_profile)===signature(profile);
+    // Only established legacy names can use the known built-in reference.
+    // Do not borrow an unversioned custom product's old concentration/density.
+    return profile.legacy_reference&&e.product===profile.legacy_name&&!e.product_id
+      &&(e.strength_percent==null||e.strength_percent===profile.concentration?.value)
+      &&(e.purity_percent==null||e.purity_percent===profile.concentration?.value);
+  };
+  const replaced=new Set(events.map(e=>e.supersedes_event_id).filter(Boolean)),groups=new Map();
+  const recent=events.filter(e=>e.type==='chemical_addition'&&!e.record_removal&&!replaced.has(e.id)&&!e.historical&&Number.isFinite(e.amount)&&e.amount>0&&e.amount<=100000&&units.includes(e.unit)&&modelTime(e)!=null&&modelTime(e)<=now&&matches(e)).sort((a,b)=>timelineOrder(b,a)).slice(0,100);
+  for(const e of recent){
+    const label=doseShortcutLabel(e.amount,e.unit),prior=groups.get(label);
+    if(prior)prior.count++;else groups.set(label,{amount:e.amount,unit:e.unit,label,count:1,at:modelTime(e)});
+  }
+  return [...groups.values()].sort((a,b)=>b.count-a.count||b.at-a.at).slice(0,3);
+}
+function setupQuickCareUi(){
+  if(typeof document==='undefined'||!document.querySelector||!$('chemistryForm'))return;
+  const attach=(host,profile,amount,unit,events)=>{
+    const options=recentDoseAmounts(events,profile),signature=JSON.stringify(options.map(o=>[o.amount,o.unit,o.count]));
+    let box=host.querySelector('.recent-dose-amounts');
+    if(box?.dataset.signature===signature)return;
+    box?.remove();if(!options.length)return;
+    box=document.createElement('div');box.className='recent-dose-amounts';box.dataset.signature=signature;
+    const title=document.createElement('p');title.className='help';title.textContent='Recent amounts · not recommendations';box.append(title);
+    const buttons=document.createElement('div');buttons.className='dose-shortcut-buttons';
+    for(const option of options){const button=document.createElement('button');button.type='button';button.className='secondary';button.dataset.doseShortcut='true';button.textContent=option.label;button.title='Used '+option.count+' time'+(option.count===1?'':'s')+' in recent matching-product records. Fills this entry only.';
+      button.onclick=()=>{unit.value=option.unit;amount.value=option.amount;for(const field of [unit,amount]){field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}};buttons.append(button);
+    }
+    box.append(buttons);amount.closest('.two').before(box);
+  };
+  const refresh=()=>{
+    const events=activeEvents();
+    for(const row of $('doses').querySelectorAll('.dose-row')){let profile;try{profile=JSON.parse(row.dataset.productProfile||'null');}catch{}attach(row,profile,row.querySelector('.amount'),row.querySelector('.unit'),events);}
+    const input=$('calculatedActualAmount');if(input){const panel=input.closest('#calculatedDoseConfirm');attach(panel,panel._shortcutProfile,input,$('calculatedActualUnit'),events);}
+  };
+  const add=addDose;addDose=function(...args){const result=add(...args);refresh();return result;};
+  const confirmDose=confirmCalculatedDose;confirmCalculatedDose=function(product,...args){const existing=$('calculatedActualAmount'),result=confirmDose(product,...args);if(!existing&&$('calculatedActualAmount'))$('calculatedActualAmount').closest('#calculatedDoseConfirm')._shortcutProfile=profileForChoice(product);refresh();return result;};
+  $('chemistryForm').addEventListener('change',e=>{if(e.target.matches('.product'))refresh();});
+  const renderBefore=render;render=function(...args){const result=renderBefore(...args);refresh();return result;};
+  // An app left open must not keep yesterday's "right now" values/ages.
+  // Update this panel only; never rebuild the form or interrupt a focused action.
+  const refreshNow=()=>{if(guestPage()||document.visibilityState!=='visible'||$('tab-chemistry').hidden||chartViewer.open||$('nextActions').contains(document.activeElement))return;uiPerformanceScope(renderActionGuidance)();};
+  window.setInterval(refreshNow,60000);window.addEventListener('focus',refreshNow);document.addEventListener('visibilitychange',refreshNow);
+  const style=document.createElement('style');style.textContent='.app-ui #nextActions>.current-estimates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:14px}.app-ui .right-now-tile{display:flex;flex-direction:column;justify-content:flex-start;text-align:left;gap:5px;width:100%;margin:0;padding:10px 8px;min-height:76px;background:#142d37;border:1px solid #355c63;border-radius:10px}.app-ui .right-now-tile .estimate-value{white-space:normal;font-size:14px;font-weight:650;overflow-wrap:anywhere}.sample-age{font-size:10px;color:#acc5ce;line-height:1.35}.right-now-tile:focus-visible{outline:2px solid #79d6c2;outline-offset:2px}.recent-dose-amounts{margin:10px 0}.recent-dose-amounts .help{font-size:11px;margin:0 0 5px}.dose-shortcut-buttons{display:flex;gap:7px;flex-wrap:wrap}.dose-shortcut-buttons button{width:auto;margin:0;min-height:44px;padding:8px 12px}';document.head.append(style);
+  renderActionGuidance();refresh();
+}
