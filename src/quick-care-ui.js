@@ -3,8 +3,12 @@ function decorateRightNow(panel,context){
   if(!panel?.querySelectorAll||typeof document.querySelector!=='function')return;
   const container=panel.querySelector('.current-estimates');if(!container)return;
   const keys=['fc_ppm','ph','ta_ppm'],values=[...container.querySelectorAll('.estimate-value')],events=activeEvents();
-  const tiles=values.map((value,index)=>{
-    const key=keys[index],fact=context.facts[key],sample=events.find(e=>e.id===fact.id),at=sample?modelTime(sample):null;
+  const tiles=values.map(value=>{
+    // Parameter identity is data, never an index inferred from display text.
+    // Keep unrecognized annotations visible rather than crashing or relabelling.
+    const key=value.dataset.estimateParameter??keys.find(k=>value.textContent.startsWith({fc_ppm:'FC:',ph:'pH:',ta_ppm:'TA:'}[k])),fact=context.facts[key];
+    if(!fact)return value;
+    const sample=events.find(e=>e.id===fact.id),at=sample?modelTime(sample):null;
     const minutes=Number.isFinite(at)?Math.max(0,Math.floor((context.now-at)/60000)):null;
     const age=minutes==null?'No current-fill test':minutes<1?'Tested just now':minutes<60?'Tested '+minutes+' min ago':minutes<1440?'Tested '+Math.floor(minutes/60)+' h ago':'Tested '+Math.floor(minutes/1440)+' d ago';
     const tile=document.createElement('button');tile.type='button';tile.className='right-now-tile';tile.dataset.currentParameter=key;

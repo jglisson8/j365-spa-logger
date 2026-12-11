@@ -4,13 +4,13 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
 (async()=>{
  for(const engine of (process.env.QA_BROWSER||'chromium,webkit').split(',')){
   assert.ok(['chromium','webkit'].includes(engine));const browser=await engines[engine].launch();
-  try{for(const scenario of ['signed-out','pending','pages','guest','startup-error','script-error']){
+  try{for(const scenario of ['signed-out','pending','pages','guest','startup-error','script-error','bound-label']){
    const origin=scenario==='pages'?'https://jglisson8.github.io':'https://j365-spa-sync.jglisson8.workers.dev',url=origin+(scenario==='guest'?'/guest':'/');
    const context=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'}),page=await context.newPage(),errors=[],alerts=[],writes=[];
    page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{alerts.push(d.message());await d.dismiss()});await page.clock.install({time:new Date('2026-12-11T20:00:00Z')});
    await page.addInitScript(({KEY,records,scenario})=>{localStorage.setItem('j365_v1_migrated','1');localStorage.setItem(KEY,records);if(['pages','guest'].includes(scenario))localStorage.setItem('j365_owner_signed_in_v1','1');},{KEY,records,scenario});
    const interrupted=['startup-error','script-error'].includes(scenario);
-   const shell=scenario==='startup-error'?html.replace('setupUiPerformance();','throw Error("Synthetic startup interruption");'):scenario==='script-error'?html.replace("const APP_VERSION=","const ="):html;
+   const shell=scenario==='startup-error'?html.replace('setupUiPerformance();','throw Error("Synthetic startup interruption");'):scenario==='script-error'?html.replace("const APP_VERSION=","const ="):scenario==='bound-label'?html.replace('setupUiPerformance();',`const originalBoundContext=actionContext;actionContext=function(...args){const c=originalBoundContext(...args);c.facts.ph={...c.facts.ph,kind:'unknown',ph_model_limit:{}};return c};phModelLimitText=()=> '≈9+ · Last measured: 8+';setupUiPerformance();`):html;
    await context.route('**/*',route=>{const req=route.request(),u=new URL(req.url());assert.equal(u.origin,origin);if(req.method()!=='GET')writes.push(u.pathname);if(u.pathname==='/'||u.pathname==='/guest')return route.fulfill({body:shell,contentType:'text/html'});if(u.pathname.startsWith('/assets/'))return route.fulfill({path:path.join(root,u.pathname)});if(scenario==='pending'&&u.pathname==='/api/me')return;return route.fulfill({status:401,json:{error:'Isolated signed-out session'}});});
    try{
     await page.goto(url);const label=page.locator('#appSignInLabel'),link=page.locator('#appSyncLink');
@@ -28,6 +28,7 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
     else{
      await label.waitFor({state:'visible'});assert.equal(await label.textContent(),scenario==='pages'?'Open secure app':'Sign in with GitHub');assert.equal(await link.getAttribute('href'),scenario==='pages'?'https://j365-spa-sync.jglisson8.workers.dev/':'/auth/start');assert.ok((await link.boundingBox()).height>=44);
      if(scenario==='pending')assert.match(await page.locator('#identity').textContent(),/Checking secure connection/);
+     if(scenario==='bound-label'){assert.equal(await page.locator('.right-now-tile').count(),3);assert.equal(await page.locator('[data-current-parameter="ph"] .estimate-value').textContent(),'pH: ≈9+ · Last measured: 8+');assert.ok(await page.locator('#pwaStatus').count(),'Startup reaches update controls');}
      const clickResult=()=>page.evaluate(()=>{let blocked;const link=document.getElementById('appSyncLink');link.addEventListener('click',e=>{blocked=e.defaultPrevented;e.preventDefault()},{once:true});link.click();return blocked;});
      assert.equal(await clickResult(),false,'An untouched entry can sign in');
      await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-connection-'+scenario+'.png')});
