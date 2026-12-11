@@ -48,7 +48,7 @@ assert.ok(w.eval("bakingDosePlan({ta:60,ph:7.2,targetPh:7.8,mode:'ph',maxTa:70,v
 assert.ok(w.eval("bakingDosePlan({ta:60,targetPh:7.4,mode:'ph',maxTa:90,volume:395}).error"));
 assert.ok(w.eval("bakingDosePlan({ta:60,targetTa:80,mode:'ta',volume:395}).grams")>0);
 assert.ok(d.getElementById('bakingMode'));assert.ok(d.getElementById('bakingTargetTa'));assert.ok(d.getElementById('bakingMaxTa'));
-assert.equal($('bakingMode').closest('details').parentElement,$('recommendations').closest('.calcbox').parentElement);assert.ok(!$('recommendations').closest('.calcbox').contains($('bakingMode')));
+assert.equal($('bakingMode').closest('details').parentElement,$('doseEntrySection'));assert.ok(!$('entryCalculators').contains($('bakingMode')));assert.ok(!$('entryCalculators').contains($('recommendations')),'Suggestions and baking soda are not nested in the targets menu');
 assert.equal(w.eval("balanceDoseMass({product:'Baking soda',amount:1,unit:'tsp'})"),4.8);
 assert.ok(Math.abs(w.eval("balanceDoseMass({product:'Arm & Hammer Pure Baking Soda',amount:1,unit:'tbsp'})")-14.4)<1e-10);
 assert.ok(Math.abs(w.eval("balanceDoseMass({product:'Baking soda',amount:.25,unit:'cup'})")-57.6)<1e-10);

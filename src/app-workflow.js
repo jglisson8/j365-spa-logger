@@ -156,7 +156,7 @@ function setupAppWorkflow(){
     const doseCount=rows.length+Number(!!pending);
     summary.hidden=!parts.length;summary.querySelector('summary').textContent='Review entry · '+measurements.length+' reading'+(measurements.length===1?'':'s')+' / '+doseCount+' addition'+(doseCount===1?'':'s');
     $('entryReviewBody').innerHTML='<p class="help">Review your readings and actual additions. Nothing records until you press Save.</p>'+parts.map(s=>'<p>'+esc(s)+'</p>').join('');
-    const status=$('draftStatus');if(status)status.textContent=parts.length?measurements.length+' reading'+(measurements.length===1?'':'s')+' · '+doseCount+' addition'+(doseCount===1?'':'s')+(pending&&!$('actualDoseAdded')?.checked?' · dose awaiting confirmation':'')+' · not saved':'';
+    const status=$('draftStatus');if(status)status.textContent=parts.length?[measurements.length?measurements.length+' reading'+(measurements.length===1?'':'s'):'',doseCount?doseCount+' dose'+(doseCount===1?'':'s'):'',pending&&!$('actualDoseAdded')?.checked?'dose awaiting confirmation':'','not saved'].filter(Boolean).join(' · '):'';
   };
   $('chemistryForm').addEventListener('input',review);$('chemistryForm').addEventListener('change',review);new MutationObserver(review).observe($('doses'),{childList:true,subtree:true});new MutationObserver(review).observe($('recommendations'),{childList:true,subtree:true});review();
   for(const form of forms)for(const type of ['input','change'])form.addEventListener(type,e=>{if(e.target.matches('.date,.time'))dateDirty.add(form);});

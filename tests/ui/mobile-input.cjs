@@ -8,7 +8,7 @@ function create({touch=true,vv=true}={}){
   w.scrollTo=()=>{};w.scrollBy=options=>{scrolled+=options.top;scrolls.push(options.top)};w.alert=()=>{};
   w.HTMLElement.prototype.getClientRects=function(){if(this.closest('[hidden]'))return [];for(let p=this.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS'&&!p.open)return [];return [{}]};
   w.HTMLElement.prototype.getBoundingClientRect=function(){const top=Number(this.dataset?.mockTop??120)-scrolled,height=this.id==='mobileInputBar'?48:44;return {top,bottom:top+height,height,width:360,left:0,right:360}};
- }});return {dom,w:dom.window,$:id=>dom.window.document.getElementById(id),scrolls};
+ }});dom.window.document.getElementById('startWaterTest').click();return {dom,w:dom.window,$:id=>dom.window.document.getElementById(id),scrolls};
 }
 (async()=>{
  const {dom,w,$,scrolls}=create(),raw=w.localStorage.getItem('j365_spa_events_v2');$('fc').value='3.25';$('fc').focus();await tick();assert.equal($('mobileInputBar').hidden,true,'Focus without keyboard must not hide navigation');

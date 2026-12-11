@@ -21,7 +21,7 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
     await page.goto('https://spa.test/');
     if(!remote){await page.waitForFunction(KEY=>localStorage.getItem(KEY+'_last_good_v1')!==null,KEY);await page.evaluate(({KEY,bad})=>localStorage.setItem(KEY,bad),{KEY,bad});await page.reload();}
     await page.locator('#historyRecovery').waitFor({state:'visible'});assert.equal(await page.locator('#syncState').textContent(),'Recovery needed');assert.equal(await page.evaluate(KEY=>localStorage.getItem(KEY),KEY),bad);
-    await page.locator('#fc').fill('6.7');await page.locator('#chemistryForm button[type="submit"]').tap();assert.equal(await page.locator('#fc').inputValue(),'6.7');assert.equal(await page.evaluate(KEY=>localStorage.getItem(KEY),KEY),bad);
+    await page.locator('#startWaterTest').tap();await page.locator('#fc').fill('6.7');await page.locator('#chemistryForm button[type="submit"]').tap();assert.equal(await page.locator('#fc').inputValue(),'6.7');assert.equal(await page.evaluate(KEY=>localStorage.getItem(KEY),KEY),bad);
     assert.ok(await page.evaluate(()=>document.body.classList.contains('history-recovery')));assert.deepEqual(writes,[]);
     await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-history-protected-'+(remote?'github':'device')+'.png')});
     if(remote){await page.waitForFunction(()=>!!historyRecoveryCandidate);await page.evaluate(()=>{session=null;});}
