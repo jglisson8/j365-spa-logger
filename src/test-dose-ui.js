@@ -23,7 +23,8 @@ function setupTestDoseUi(){
     // Repeated shortcut taps must not accumulate blank, required dose rows.
     let row=[...$('doses').children].find(row=>row.classList.contains('dose-row')&&!row.querySelector('.amount').value);
     if(!row){addDose();row=$('doses').lastElementChild;}
-    reveal(row.querySelector('.amount'));
+    // Returning users can pick their usual quantity without opening a keypad.
+    reveal(row.querySelector('[data-dose-shortcut]')||row.querySelector('.amount'));
   };
   const decorateRow=row=>{
     if(!row||row.dataset.entryCard)return;
@@ -46,8 +47,16 @@ function setupTestDoseUi(){
     setText($('cancelActualDose'),'Remove dose');
     const cancel=$('cancelActualDose').onclick;$('cancelActualDose').onclick=()=>{cancel();refresh();};
     const confirmDose=$('confirmActualDose').onclick;$('confirmActualDose').onclick=()=>{confirmDose();refresh();};
-    $('actualDoseAdded').addEventListener('change',refresh);
-    reveal($('calculatedActualAmount'));
+    const confirm=$('actualDoseAdded'),stage=$('confirmActualDose');
+    stage.hidden=true;
+    confirm.addEventListener('change',()=>{stage.hidden=!confirm.checked;refresh();});
+    // Confirm the final amount, not a previous selection.
+    for(const name of ['input','change'])panel.addEventListener(name,e=>{
+      if(e.target.matches('#calculatedActualAmount,#calculatedActualUnit')&&confirm.checked){
+        confirm.checked=false;stage.hidden=true;refresh();
+      }
+    });
+    reveal(check.querySelector('input'));
   };
   const refresh=()=>{
     decoratePending();for(const row of $('doses').children)decorateRow(row);
@@ -58,7 +67,33 @@ function setupTestDoseUi(){
   };
   const originalAdd=addDose;addDose=function(...args){const result=originalAdd(...args);refresh();return result;};
   const originalConfirm=confirmCalculatedDose;confirmCalculatedDose=function(...args){const result=originalConfirm(...args);refresh();return result;};
-  const originalCalculate=calculate;calculate=function(...args){const result=originalCalculate(...args);refresh();return result;};
+  function showGoals(){
+    for(const id of ['useBleach','useAcid']){
+      const button=$(id);if(!button)continue;
+      const card=button.closest('.rec'),acid=id==='useAcid',drops=Number($('acidDrops').value);
+      const goal=document.createElement('div');goal.className='dose-goal';
+      const ph=$('ph').value==='8plus'?'≥8':$('ph').value;
+      goal.textContent=acid?'pH '+ph+' → '+$('targetPh').value+' · '+drops+(drops===1?' drop':' drops'):
+        'FC '+$('fc').value+' → '+$('targetFc').value+' ppm';
+      card.prepend(goal);
+      const info=document.createElement('details');info.className='dose-explanation';
+      info.innerHTML='<summary>Calculation details</summary>';
+      const explanation=card.querySelectorAll(':scope > span')[1];
+      if(explanation)info.append(explanation);
+      if(acid&&(drops>3||!densityGml(productForRole('acid')?.density))){
+        const warning=document.createElement('p');warning.className='dose-caution';
+        warning.textContent=(!densityGml(productForRole('acid')?.density)?'Weigh this product. ':'')+(drops>3?'Add half, circulate and retest before adding more.':'');
+        button.before(warning);
+      }
+      card.append(info);
+    }
+    if($('useAcid')&&$('useBleach')){
+      const warning=document.createElement('p');warning.className='dose-caution';
+      warning.textContent='Add chemicals separately. Never mix acid and chlorine.';
+      $('recommendations').prepend(warning);
+    }
+  }
+  const originalCalculate=calculate;calculate=function(...args){const result=originalCalculate(...args);showGoals();refresh();return result;};
   // Capture the existing submit guard, not the underlying core handler. All
   // timestamp/fill checks and atomic-save safeguards still run unchanged.
   const originalSubmit=form.onsubmit;
@@ -73,7 +108,7 @@ function setupTestDoseUi(){
   for(const name of ['input','change'])form.addEventListener(name,e=>{
     // Show relevant suggestions without requiring the user to discover a
     // closed calculator. Opening a section never stages or records a dose.
-    if(['fc','ph','acidDrops','ta'].includes(e.target.id)&&e.target.value!==''){section.open=true;calculatorDetails.open=true;}
+    if(['fc','ph','acidDrops','ta'].includes(e.target.id)&&e.target.value!=='')section.open=true;
     refresh();
   });
   new MutationObserver(refresh).observe($('doses'),{childList:true});

@@ -116,12 +116,19 @@ function setupAppWorkflow(){
   const persist=()=>{try{localStorage.setItem(prefKey,JSON.stringify(prefs));}catch{ /* optional preferences must never stop entry */ }};
   const productKey=choice=>profileForChoice(choice)?choice:null;
   const preferredUnit=choice=>units.includes(prefs.units?.[choice])?prefs.units[choice]:null;
+  const entryUnit=choice=>preferredUnit(choice)??(profileForChoice(choice)?.form==='solid'?'tsp':'fl oz');
   const rememberDose=(choice,unit)=>{if(!productKey(choice)||!units.includes(unit))return;prefs.product=choice;prefs.units={...prefs.units,[choice]:unit};persist();};
   const originalAdd=addDose;addDose=function(product,amount,unit,snapshot){
     product=product??(productKey(prefs.product)&&!profileForChoice(prefs.product).archived?prefs.product:defaultProductChoice('bleach'));
-    unit=unit??preferredUnit(product)??'fl oz';originalAdd(product,amount??'',unit,snapshot);
+    unit=unit??entryUnit(product);originalAdd(product,amount??'',unit,snapshot);
     const row=$('doses').lastElementChild;
-    row.addEventListener('change',e=>{if(e.target.matches('.product')&&!row.querySelector('.amount').value){const u=preferredUnit(e.target.value);if(u)row.querySelector('.unit').value=u;}rememberDose(row.querySelector('.product').value,row.querySelector('.unit').value);});
+    row.addEventListener('change',e=>{
+      if(e.target.matches('.product')){
+        if(row.querySelector('.amount').value)return;
+        row.querySelector('.unit').value=entryUnit(e.target.value);
+      }
+      rememberDose(row.querySelector('.product').value,row.querySelector('.unit').value);
+    });
     rememberDose(product,unit);
   };
   const originalConfirm=confirmCalculatedDose;confirmCalculatedDose=function(product,amount,unit){
@@ -175,7 +182,11 @@ function setupAppWorkflow(){
       queueMicrotask(()=>{resetBaseline(form);review();});
       clearUndo();
       if(!fresh.some(e=>e.type==='water_change'&&e.full||e.aeration_session_id)){
-        undoBatch={ids:fresh.map(e=>e.id),until:Date.now()+15000};const tests=fresh.filter(e=>e.type==='chemistry').length,doses=fresh.filter(e=>e.type==='chemical_addition').length;notice.querySelector('span').textContent=form.id==='chemistryForm'&&(tests||doses)?'Saved '+[tests?tests+' test'+(tests===1?'':'s'):'',doses?doses+' dose'+(doses===1?'':'s'):''].filter(Boolean).join(' + ')+' · on this device':'Saved on this device · '+fresh.length+' entr'+(fresh.length===1?'y':'ies');notice.hidden=false;$('toast').textContent='';undoTimer=setTimeout(clearUndo,15000);
+        undoBatch={ids:fresh.map(e=>e.id),until:Date.now()+15000};
+        const tests=fresh.filter(e=>e.type==='chemistry').length,added=fresh.filter(e=>e.type==='chemical_addition'),doses=added.length;
+        const detail=doses===1?' · '+doseShortcutLabel(added[0].amount,added[0].unit)+' '+added[0].product:'';
+        notice.querySelector('span').textContent=form.id==='chemistryForm'&&(tests||doses)?'Saved '+[tests?tests+' test'+(tests===1?'':'s'):'',doses?doses+' dose'+(doses===1?'':'s'):''].filter(Boolean).join(' + ')+detail+' · on this device':'Saved on this device · '+fresh.length+' entr'+(fresh.length===1?'y':'ies');
+        notice.hidden=false;$('toast').textContent='';undoTimer=setTimeout(clearUndo,15000);
       }
     }
     return result;

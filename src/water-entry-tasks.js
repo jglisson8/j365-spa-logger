@@ -37,15 +37,20 @@ function setupWaterEntryTasks(){
     measurements.hidden=mode==='dose'&&!readings;
     acid.hidden=!(drops.value||$('ph').value&&($('ph').value==='8plus'||Number($('ph').value)>Number($('targetPh').value)))||drops.disabled;
     dropsLabel.textContent='Acid demand to pH '+$('targetPh').value+' (drops)';
-    recommendations.hidden=!(readings||pending);suggestionHeading.hidden=recommendations.hidden;
-    calcs.hidden=!(readings||pending);
+    const taylor=!$('fc').disabled&&($('fc').value!==''||$('ph').value!=='');
+    recommendations.hidden=!(pending||taylor&&!recommendations.querySelector('.empty-suggestion'));
+    suggestionHeading.hidden=recommendations.hidden;
+    calcs.hidden=!(taylor||pending);
     baking.hidden=$('ta').disabled||!$('ta').value;
     actualHeading.hidden=!rows;$('addDose').textContent=rows||pending?'+ Another chemical':'+ Enter a chemical addition';
     $('entryReview').hidden=true;
     $('waterEntryTitle').textContent=readings&&(rows||pending)?'Test & dose':mode==='dose'?'Add chemicals':'Test water';
     $('waterEntryResume').hidden=!dirty();
-    if($('confirmActualDose'))$('confirmActualDose').textContent='Add another chemical';
-    for(const id of ['useBleach','useAcid','useBaking'])if($(id))$(id).textContent='Use this amount';
+    if($('confirmActualDose'))$('confirmActualDose').textContent='Stage for another dose';
+    for(const id of ['useBleach','useAcid','useBaking'])if($(id)){
+      $(id).textContent='Use or adjust';
+      $(id).hidden=pending;
+    }
   };
   const close=()=>{
     for(const row of [...$('doses').children])if(row!==pendingProductRow&&!row.querySelector('.amount').value&&!row.dataset.calculation&&untouchedRows.get(row)===rowState(row))row.remove();
@@ -87,6 +92,7 @@ function setupWaterEntryTasks(){
   window.addEventListener('popstate',e=>{if(e.state?.waterEntry)open(e.state.waterEntry,false);else if(mode!==null)close();});
   for(const name of ['input','change'])form.addEventListener(name,syncLayout);
   new MutationObserver(syncLayout).observe($('doses'),{childList:true});new MutationObserver(syncLayout).observe(recommendations,{childList:true});
+  form.addEventListener('click',e=>{if(e.target.id==='cancelActualDose'||e.target.id==='confirmActualDose')syncLayout();});
   const style=document.createElement('style');style.textContent=`
 #waterEntryActions{margin:14px 0 4px}.water-task-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.water-task-actions button{margin:0;min-height:48px;font-size:15px}#waterEntryResume{width:100%;margin-top:10px}
 #waterEntryHeader{display:flex;gap:14px;align-items:center;position:sticky;top:0;z-index:5;background:#18313f;padding:10px 0;border-bottom:1px solid #35535f;margin-bottom:14px}#waterEntryHeader h2{margin:0;font-size:19px}#waterEntryHeader button{margin:0;min-height:44px}
@@ -96,6 +102,19 @@ body.water-entry-open #chemistryForm select{appearance:none;-webkit-appearance:n
 body.water-entry-open .save-bar{bottom:calc(8px + env(safe-area-inset-bottom));width:min(calc(100% - 28px),644px)}body.water-entry-open #appSaveNotice{display:none!important}
 #entryMeasurements>.subhead{display:none}#testSourceControls>select{font-size:13px;padding:8px;margin:0 0 12px}#entryMeasurements>.two{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}#entryMeasurements label{margin-top:8px}
 #entryAcidDemand{border:0;margin-top:12px}#entryAcidDemand>summary{display:none}#entryAcidDemand .help{font-size:11px}
+#chemistryForm .dose-goal{font-size:14px;font-weight:650;color:#99e8d2;margin-bottom:5px}
+#chemistryForm .dose-caution{font-size:13px;color:#ffda9c;margin:6px 0}
+#chemistryForm .dose-explanation summary{font-size:12px;min-height:40px;padding:10px 0}
+#chemistryForm .dose-explanation{margin:3px 0 0}
+#chemistryForm #recommendations>.rec{padding:12px;border-radius:13px;margin:8px 0}
+#chemistryForm #recommendations>.rec>button{min-height:44px;margin-top:8px}
+#chemistryForm #recommendations .actual-dose-card>button{margin-right:5px}
+#chemistryForm .actual-dose-card .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+#chemistryForm .actual-dose-card .two input{height:44px}
+#chemistryForm .actual-dose-card .two>div{min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
+#chemistryForm .actual-dose-card .two label{font-size:12px}
+#chemistryForm .actual-dose-card .actual-dose-check{margin:4px 0}
+#chemistryForm .actual-dose-card .actual-dose-check input{width:22px;height:22px}
 #doseEntrySection{border:0;margin:14px 0;padding:0}#doseEntrySection>summary,#entryReview{display:none!important}#entrySuggestionHeading{font-size:16px;margin:10px 0}#doseEntrySection>.help{display:none}
 #entryCalculators{padding:0;border:0;background:transparent;margin:12px 0}#entryCalculators>.calcbox>.subhead{display:none}#entryCalculators .calcbox{padding:10px}#entryCalculators summary{font-size:13px}
 body.water-entry-open .actual-dose-card{padding:12px;margin:12px 0}body.water-entry-open #confirmActualDose{font-size:12px;padding:8px;background:transparent}body.water-entry-open #cancelActualDose{font-size:12px;padding:8px}

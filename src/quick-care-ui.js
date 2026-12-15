@@ -21,7 +21,7 @@ function decorateRightNow(panel,context){
 }
 function doseShortcutLabel(amount,unit){
   const fractions=[[.25,'¼'],[1/3,'⅓'],[.5,'½'],[2/3,'⅔'],[.75,'¾']];
-  const fraction=fractions.find(([n])=>Math.abs(n-amount)<.000001);
+  const fraction=fractions.find(([n])=>n===amount);
   return (fraction?fraction[1]:String(amount))+' '+unit;
 }
 function recentDoseAmounts(events,profile,now=Date.now()){
@@ -46,18 +46,45 @@ function recentDoseAmounts(events,profile,now=Date.now()){
 }
 function setupQuickCareUi(){
   if(typeof document==='undefined'||!document.querySelector||!$('chemistryForm'))return;
+  // Keep the native numeric input authoritative; show the exact fraction only
+  // while it isn't being edited. Never round a decimal into a different dose.
+  function bindAmount(host,amount,unit){
+    if(amount.dataset.fractionReady)return;
+    amount.dataset.fractionReady='true';
+    const label=document.createElement('span');label.className='fraction-label';label.setAttribute('aria-hidden','true');
+    amount.after(label);amount.parentElement.classList.add('dose-number');
+    const update=()=>{
+      const n=Number(amount.value),text=doseShortcutLabel(n,'').trim();
+      label.textContent=text!==String(n)?text:'';
+      amount.classList.toggle('fractional',!!label.textContent);
+      for(const button of host.querySelectorAll('[data-portion]')){
+        button.setAttribute('aria-pressed',String(n===Number(button.dataset.portion)&&unit.value===button.dataset.unit));
+      }
+    };
+    for(const field of [amount,unit])for(const event of ['input','change','blur'])field.addEventListener(event,update);
+    amount._refreshPortion=update;update();
+  }
   const attach=(host,profile,amount,unit,events)=>{
-    const options=recentDoseAmounts(events,profile),signature=JSON.stringify(options.map(o=>[o.amount,o.unit,o.count]));
+    bindAmount(host,amount,unit);
+    const recent=recentDoseAmounts(events,profile).filter(o=>[...unit.options].some(u=>u.value===o.unit));
+    const common=profile?.id==='legacy-bleach'&&profile.legacy_reference?[.25,1/3,.5]:[];
+    const options=common.map(amount=>({amount,unit:'cup',label:doseShortcutLabel(amount,'cup'),common:true,
+      count:recent.find(o=>o.unit==='cup'&&o.amount===amount)?.count}));
+    options.push(...recent.filter(o=>o.unit!=='cup'||!common.includes(o.amount)));
+    const signature=JSON.stringify(options);
     let box=host.querySelector('.recent-dose-amounts');
-    if(box?.dataset.signature===signature)return;
+    if(box?.dataset.signature===signature){amount._refreshPortion();return;}
     box?.remove();if(!options.length)return;
     box=document.createElement('div');box.className='recent-dose-amounts';box.dataset.signature=signature;
-    const title=document.createElement('p');title.className='help';title.textContent='Recent amounts · not recommendations';box.append(title);
+    const title=document.createElement('p');title.className='help';title.textContent=common.length?'Quick amounts · not recommendations':'Recent amounts · not recommendations';box.append(title);
     const buttons=document.createElement('div');buttons.className='dose-shortcut-buttons';
-    for(const option of options){const button=document.createElement('button');button.type='button';button.className='secondary';button.dataset.doseShortcut='true';button.textContent=option.label;button.title='Used '+option.count+' time'+(option.count===1?'':'s')+' in recent matching-product records. Fills this entry only.';
-      button.onclick=()=>{unit.value=option.unit;amount.value=option.amount;for(const field of [unit,amount]){field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}};buttons.append(button);
+    for(const option of options){const button=document.createElement('button');button.type='button';button.className='secondary';
+      if(option.count)button.dataset.doseShortcut='true';
+      if(option.common)button.dataset.commonDose='true';
+      button.dataset.portion=String(option.amount);button.dataset.unit=option.unit;button.textContent=option.label;
+      button.onclick=()=>{amount.blur();unit.value=option.unit;amount.value=option.amount;for(const field of [unit,amount]){field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}};buttons.append(button);
     }
-    box.append(buttons);amount.closest('.two').before(box);
+    box.append(buttons);amount.closest('.two').before(box);amount._refreshPortion();
   };
   const refresh=()=>{
     const events=activeEvents();
@@ -65,7 +92,25 @@ function setupQuickCareUi(){
     const input=$('calculatedActualAmount');if(input){const panel=input.closest('#calculatedDoseConfirm');attach(panel,panel._shortcutProfile,input,$('calculatedActualUnit'),events);}
   };
   const add=addDose;addDose=function(...args){const result=add(...args);refresh();return result;};
-  const confirmDose=confirmCalculatedDose;confirmCalculatedDose=function(product,...args){const existing=$('calculatedActualAmount'),result=confirmDose(product,...args);if(!existing&&$('calculatedActualAmount'))$('calculatedActualAmount').closest('#calculatedDoseConfirm')._shortcutProfile=profileForChoice(product);refresh();return result;};
+  const confirmDose=confirmCalculatedDose;confirmCalculatedDose=function(product,...args){
+    const existing=$('calculatedActualAmount'),result=confirmDose(product,...args);
+    if(!existing&&$('calculatedActualAmount')){
+      const panel=$('calculatedDoseConfirm');panel._shortcutProfile=profileForChoice(product);
+      const original=document.createElement('p');original.className='dose-origin';
+      original.textContent='Suggested ≈'+doseShortcutLabel(args[0],args[1]);panel.querySelector('strong').after(original);
+    }
+    refresh();return result;
+  };
+  const portions=document.createElement('style');portions.textContent=`
+  .dose-number{position:relative}
+  .dose-number .fraction-label{display:none}
+  .dose-number input.fractional:not(:focus){color:transparent;-webkit-text-fill-color:transparent}
+  .dose-number input.fractional:not(:focus)+.fraction-label{display:flex;align-items:center;position:absolute;bottom:0;left:12px;height:44px;pointer-events:none;font-size:20px;color:#eef9fc}
+  .app-ui .dose-shortcut-buttons button{font-size:14px;min-width:0;max-width:100%;flex:1 0 auto;overflow-wrap:anywhere;padding:9px 11px}
+  .app-ui .actual-dose-card .remove{margin-top:10px}
+  .app-ui .dose-shortcut-buttons button[aria-pressed=true]{background:#234940;border-color:#77d7c1;color:#a1f4db}
+  .app-ui #calculatedDoseConfirm .dose-origin{font-size:13px;color:#a8c7d2;margin:4px 0 10px}
+  `;document.head.append(portions);
   $('chemistryForm').addEventListener('change',e=>{if(e.target.matches('.product'))refresh();});
   const renderBefore=render;render=function(...args){const result=renderBefore(...args);refresh();return result;};
   // An app left open must not keep yesterday's "right now" values/ages.

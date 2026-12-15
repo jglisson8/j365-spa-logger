@@ -50,7 +50,11 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    await page.locator('[data-tab="chemistry"]').tap();
    const before=await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2'));
    await page.locator('[data-current-parameter="ph"]').tap();assert.equal(await page.locator('#chartViewer').evaluate(el=>el.open),true);assert.ok(await page.locator('#expandedChart svg').count());await page.evaluate(()=>chartViewer.close());
-   await page.locator('#quickLogDose').tap();const row=page.locator('#doses .dose-row');await row.locator('[data-dose-shortcut]').first().tap();
+   await page.locator('#quickLogDose').tap();const row=page.locator('#doses .dose-row');
+   assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-dose-shortcut]')),'A repeat dose opens without summoning the keyboard');
+   await row.locator('[data-dose-shortcut]').first().tap();
+   assert.equal(await row.locator('.fraction-label').innerText(),'⅓');
+   assert.equal(await row.locator('[data-dose-shortcut]').first().getAttribute('aria-pressed'),'true');
    assert.equal(await row.locator('.amount').inputValue(),String(1/3));assert.equal(await row.locator('.unit').inputValue(),'cup');assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),before);
    await row.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-quick-care-shortcuts.png')});
    await row.locator('.product').selectOption('Leisure Time Spa Down');assert.equal(await row.locator('[data-dose-shortcut]').count(),0);
