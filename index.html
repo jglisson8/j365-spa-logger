@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.82.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.83.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -1400,7 +1400,7 @@ async function releaseChartScreen(){if(chartOwnsOrientation){globalThis.screen?.
 function setupChartScreen(){const toolbar=document.createElement('div');toolbar.className='chart-toolbar';$('closeChart').before(toolbar);toolbar.appendChild($('closeChart'));const button=document.createElement('button');button.id='chartFullscreen';button.type='button';button.className='secondary';button.textContent='Full screen / landscape';button.onclick=enterChartFullscreen;toolbar.appendChild(button);const status=document.createElement('p');status.id='chartScreenStatus';status.className='help';status.setAttribute('role','status');toolbar.after(status);const range=document.createElement('details');range.id='chartRangeControls';range.innerHTML='<summary>Time range and zoom</summary>';$('chartStart').closest('.two').before(range);range.append($('chartStart').closest('.two'),$('applyChartRange'),$('chartZoomIn').closest('.two'),$('chartRangeError'));chartViewer.addEventListener('close',releaseChartScreen);chartViewer.addEventListener('cancel',releaseChartScreen);document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement){chartOwnsFullscreen=false;if(chartOwnsOrientation){globalThis.screen?.orientation?.unlock?.();chartOwnsOrientation=false}}syncChartFullscreenButton()});const style=document.createElement('style');style.textContent='#chartViewer{padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}.chart-toolbar{display:flex;gap:8px;align-items:center;justify-content:space-between;position:sticky;top:0;background:#101c23;z-index:5;padding:4px 0}.chart-toolbar button{width:auto;min-height:44px;margin:0}#chartScreenStatus:empty{display:none}#chartRangeControls{margin:8px 0}#expandedChart .trend-card>h3{display:none}#expandedChart .chart-key{border-top:1px solid #35545e;padding-top:8px;margin-top:8px}#expandedChart .chart-key>summary{font-weight:600}#expandedChart .key-items{gap:6px 12px}#expandedChart .trend-card{margin:8px 0;padding:10px}#expandedChart svg{display:block} @media(orientation:landscape) and (max-height:600px){#chartViewer h2{font-size:18px;margin:6px 0}#chartViewer>p.help:not(#chartScreenStatus){display:none}#expandedChart .chart-readout{height:52px;min-height:52px;font-size:12px}#expandedChart svg{max-height:48dvh}#expandedChart .chart-key .help{font-size:11px}#expandedChart .key-items{font-size:12px}#expandedChart button.key-item{min-height:36px;padding:3px 6px}}';document.head.appendChild(style)}
 setupChartScreen();
 function chartInputTime(t){return SpaTime.input(t)}
-function updateExpandedChart(){const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start){$('chartRangeError').textContent='Choose an end time after the start time.';return}$('chartRangeError').textContent='';preciseCharts(activeEvents(),{target:'expandedChart',key:expandedChartKey,range:{start,end}});$('expandedChart').querySelector('[data-expand-chart]')?.remove();const key=$('expandedChart').querySelector('.chart-key');if(key)key.open=true}
+function updateExpandedChart(){const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start){$('chartRangeError').textContent='Choose an end time after the start time.';return}$('chartRangeError').textContent='';preciseCharts(activeEvents(),{target:'expandedChart',key:expandedChartKey,range:{start,end}});$('expandedChart').querySelector('[data-expand-chart]')?.remove();const key=$('expandedChart').querySelector('.chart-key');if(key)key.open=false}
 function openExpandedChart(key){expandedChartKey=key;$('expandedChartTitle').textContent=({fc_ppm:'Free chlorine',ph:'pH',ta_ppm:'Total alkalinity',ch_ppm:'Calcium hardness'})[key];const range=chartWindow(activeEvents(),key,$('trendWindow').value||'14');$('chartStart').value=chartInputTime(range.start??Date.now()-14*86400000);$('chartEnd').value=chartInputTime(Math.max(range.end,Date.now()+3*86400000));$('expandedChartDetail').textContent='';updateExpandedChart();chartViewer.showModal();syncChartFullscreenButton()}
 $('trendCharts').addEventListener('click',e=>{const button=e.target.closest('[data-expand-chart]');if(button)openExpandedChart(button.dataset.expandChart)});
 $('closeChart').onclick=()=>chartViewer.close();$('applyChartRange').onclick=updateExpandedChart;
@@ -2222,7 +2222,7 @@ function decorateAppCharts(targetId) {
     for(const mark of svg.querySelectorAll('line,polyline,path,circle'))mark.setAttribute('vector-effect','non-scaling-stroke');
     for(const point of svg.querySelectorAll('circle[data-sample-kind="sample"]'))point.setAttribute('r',4*(meta.geometry?.scale||1));
     svg.setAttribute('aria-label',svg.getAttribute('aria-label')+'; drag to inspect; expand for zoom');
-    if(meta.plotted.every(p=>p.e.chart_context_only)&&!card.querySelector('.chart-window-context')){const note=document.createElement('span');note.className='chart-window-context';note.style.display='block';note.textContent=(Number.isFinite(meta.projection?.current)?'Forecast anchored to ':'Last sample before this window: ')+SpaTime.format(modelTime(meta.plotted[0].e),{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});card.querySelector('.chart-targets')?.append(note);}
+    if(meta.plotted.length&&meta.plotted.every(p=>p.e.chart_context_only)&&!card.querySelector('.chart-window-context')){const note=document.createElement('span');note.className='chart-window-context';note.style.display='block';note.textContent=(Number.isFinite(meta.projection?.current)?'Forecast anchored to ':'Last sample before this window: ')+SpaTime.format(modelTime(meta.plotted[0].e),{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});card.querySelector('.chart-targets')?.append(note);}
     const key=card.querySelector('.chart-key');key?.querySelector('[data-strip-key]')?.remove();if(key&&svg.querySelector('[data-sample-kind="strip"]')){const item=document.createElement('span');item.className='key-item';item.dataset.stripKey='';item.innerHTML='<span class="key-swatch" aria-hidden="true"><i style="display:block;width:9px;height:9px;background:#ffbb66"></i></span>Strip ≈';key.querySelector('.key-items')?.append(item);}key?.querySelector('[data-jets-key]')?.remove();
     if(key&&svg.querySelector('[data-trend-marker="jets"]')){const item=document.createElement('span');item.className='key-item';item.dataset.jetsKey='';item.innerHTML='<span class="key-swatch" aria-hidden="true"><i class="key-activity" style="background:#77c9ff">J</i></span>Jets / aeration';key.querySelector('.key-items')?.append(item);}
     if(key){for(const item of key.querySelectorAll('.key-item')){
@@ -2230,6 +2230,7 @@ function decorateAppCharts(targetId) {
       const present=label==='Sample'?meta.plotted.some(p=>!p.postDose):label==='8+'?meta.plotted.some(p=>p.bounded):label==='Calculated between points'?!!meta.history.bridges.length:label==='Forecast ≈'?!!svg.querySelector('[data-chart-trend="future"],[data-chart-trend="balance"],[data-chart-trend="extrapolated"]'):label==='Post-dose ≈'?!!meta.history.doseEstimates.length:label==='Post-dose measured'?meta.plotted.some(p=>p.postDose):label==='Dose added'?!!svg.querySelector('[data-trend-marker="chemical_addition"]'):label==='Soak'?!!svg.querySelector('[data-trend-marker="soak"]'):label==='Refill'?!!svg.querySelector('[data-trend-marker="fill"]'):true;
       item.hidden=!present||(label==='Sample'&&meta.plotted.every(p=>p.e.chart_context_only||isStripParameter(p.e,meta.key)))||(label==='Post-dose measured'&&!svg.querySelector('[data-sample-kind="post-dose-measured"]'));
     }if(svg.querySelector('[data-history-scenario]')){const item=document.createElement('span');item.className='key-item';item.setAttribute('data-between-scenario-key','');item.innerHTML='<span aria-hidden="true" class="key-swatch"><i class="key-line" style="border-top-color:#65e5bc;border-top-style:dotted"></i></span>Between-points scenario';item.title='Retrospective connection using bounded pH or calendar-day placement, not an exact history or forecast.';key.querySelector('.key-items')?.append(item);}}
+    decorateTrendPlot(card,svg,meta,targetId==='expandedChart');
     if(targetId==='expandedChart'){
       document.querySelector('#chartRangeControls .chart-screen-context')?.remove();const context=card.querySelector('.chart-targets');if(context){const copy=context.cloneNode(true);copy.classList.add('chart-screen-context');document.getElementById('chartRangeControls')?.append(copy);}
       const value=document.getElementById('expandedChartValue');if(value)value.textContent=card.querySelector('.chart-summary')?.textContent||'';
@@ -2285,11 +2286,12 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   // Landscape's display:grid must never make a closed dialog cover the app.
   style.textContent+='#chartViewer.app-chart-screen:not([open]){display:none!important}';
   const originalOpen=openExpandedChart;openExpandedChart=function(key){originalOpen(key);const p=chartUiScalePreference(key);$('chartScaleMode').options[0].textContent=key==='ph'?'7.0–8.0':'Auto scale';$('chartScaleMode').value=p.mode;$('chartScaleMin').value=p.min??'';$('chartScaleMax').value=p.max??'';$('chartScaleError').textContent='';schedule(()=>{if(chartViewer.open)updateExpandedChart();});};
-  controls.addEventListener('click',e=>{const p=e.target.closest('[data-chart-preset]');for(const b of controls.querySelectorAll('[data-chart-preset]'))b.setAttribute('aria-pressed',String(b===p));if(!p)return;const now=Date.now(),hours=p.dataset.chartPreset==='24h'?24:p.dataset.chartPreset==='7d'?168:336,future=Math.min(72,hours/4),range=p.dataset.chartPreset==='Fill'?chartWindow(activeEvents(),expandedChartKey,'fill'):null;$('chartStart').value=chartInputTime(range?.start??now-(hours-future)*3600000);$('chartEnd').value=chartInputTime(now+(range?72:future)*3600000);updateExpandedChart();});
+  controls.addEventListener('click',e=>{const p=e.target.closest('[data-chart-preset]');for(const b of controls.querySelectorAll('[data-chart-preset]'))b.setAttribute('aria-pressed',String(b===p));if(!p)return;$('chartRangeControls').open=false;const now=Date.now(),hours=p.dataset.chartPreset==='24h'?24:p.dataset.chartPreset==='7d'?168:336,future=Math.min(72,hours/4),range=p.dataset.chartPreset==='Fill'?chartWindow(activeEvents(),expandedChartKey,'fill'):null;$('chartStart').value=chartInputTime(range?.start??now-(hours-future)*3600000);$('chartEnd').value=chartInputTime(now+(range?72:future)*3600000);updateExpandedChart();});
   $('chartScaleMode').onchange=()=>{if($('chartScaleMode').value==='custom'){$('chartRangeControls').open=true;$('chartScaleMin').focus();return;}localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:$('chartScaleMode').value}));updateExpandedChart();};
   $('applyChartScale').onclick=()=>{const min=num($('chartScaleMin').value),max=num($('chartScaleMax').value);if(min==null||max==null||min<0||max<=min){$('chartScaleError').textContent='Choose a maximum greater than the minimum.';return;}localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:'custom',min,max}));$('chartScaleMode').value='custom';$('chartScaleError').textContent='';$('chartRangeControls').open=false;updateExpandedChart();};
   $('applyChartRange').addEventListener('click',()=>{if(!$('chartRangeError').textContent)$('chartRangeControls').open=false;});
   let resizeFrame,layoutWidth=window.innerWidth;window.addEventListener('resize',()=>{const widthChanged=layoutWidth!==window.innerWidth;layoutWidth=window.innerWidth;if(!widthChanged&&(!chartViewer.open||mobileEditableField(document.activeElement)||document.body.classList.contains('keyboard-open')))return;window.cancelAnimationFrame?.(resizeFrame);resizeFrame=schedule(()=>{if(chartViewer.open)updateExpandedChart();else requestUiCharts(activeEvents());});});
+  setupTrendScreen();
   // Pinch affects the view only. Single-finger inspection retains the existing behavior.
   const fingers=new Map();let pinch=null;const plot=$('expandedChart');
   plot.addEventListener('pointerdown',e=>{if(!e.target.closest('svg'))return;plot.setPointerCapture?.(e.pointerId);fingers.set(e.pointerId,e.clientX);if(fingers.size===2){const a=[...fingers.values()];pinch={distance:Math.max(10,Math.abs(a[0]-a[1])),start:parseSpaTime($('chartStart').value),end:parseSpaTime($('chartEnd').value)};} });
@@ -2309,6 +2311,118 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   window.addEventListener('popstate',e=>{handlingBack=true;popping=true;for(const d of dialogs)if(d.open&&d.id!==e.state?.spaDialog)d.close();if(e.state?.spaDialog){const d=$(e.state.spaDialog);if(d&&!d.open)d.showModal();}if(e.state?.spaTab&&current!==e.state.spaTab)setTab(e.state.spaTab);queueMicrotask(()=>{handlingBack=false;popping=false;});});
   const settings=document.createElement('details');settings.id='appConnectionSettings';settings.className='optional';settings.innerHTML='<summary>App &amp; connection</summary><p class="help">App '+APP_VERSION+' · installs and offline data are specific to this device and browser.</p>';$('tab-maintenance').append(settings);settings.append($('backupStatus'));queueMicrotask(()=>{const help=$('pwaHelp');if(help){settings.append(help);help.style.display='block';}});
   groupHistory();compactActions();
+}
+// Both sizes use the original plot, its time domain and its inspection metadata.
+function decorateTrendPlot(card,svg,meta,expanded){
+  if(svg.hasAttribute('data-trend-view'))return;
+  svg.dataset.trendView=expanded?'detail':'overview';
+  const {geometry:g,scale,key,start,end,projection:p}=meta;
+  const b=chartBounds(key),y=v=>chartUiValueY(key,v,scale,g);
+  const ink=svg.querySelector('g[clip-path]'),now=Date.now();
+  ink.insertAdjacentHTML('afterbegin','<rect data-target-band="" x="50" width="470" y="'+y(b.upper)+'" height="'+Math.max(0,y(b.lower)-y(b.upper))+'" fill="#75e5bf" opacity=".09" pointer-events="none"/>');
+  if(start<=now&&now<=end&&end>start){
+    const x=50+470*(now-start)/(end-start);
+    svg.insertAdjacentHTML('beforeend','<line data-now-line="" x1="'+x+'" x2="'+x+'" y1="'+g.top+'" y2="'+g.bottom+'" stroke="#e0f8ff" stroke-width="1.4" stroke-dasharray="4 3" pointer-events="none" vector-effect="non-scaling-stroke"/>');
+    if(expanded)svg.insertAdjacentHTML('beforeend','<text data-now-label="" x="'+x+'" y="'+(g.top+g.font)+'" text-anchor="middle" fill="#eefaff" font-size="'+g.font+'" stroke="#101c23" stroke-width="4" paint-order="stroke" pointer-events="none">Now</text>');
+  }
+  if(expanded){
+    const legend=card.querySelector('.chart-key');
+    legend.querySelector('summary').textContent='Chart key · targets';
+    legend.querySelector('.key-items').insertAdjacentHTML('afterbegin','<span class="key-item"><i style="background:#284746;width:22px;height:11px"></i>Target range</span>');
+    return;
+  }
+  // Keep the 550-unit horizontal coordinate system for direct touch inspection.
+  svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('viewBox','0 '+(g.top-6)+' 550 '+(g.bottom-g.top+12));
+  const button=card.querySelector('[data-expand-chart]'),heading=card.querySelector('h3');
+  const title={fc_ppm:'Free chlorine',ph:'pH',ta_ppm:'Total alkalinity',ch_ppm:'Calcium hardness'}[key];
+  button.setAttribute('aria-label','Expand '+title+' chart');
+  button.textContent='›';
+  heading.textContent=title;
+  const summary=card.querySelector('.chart-summary');
+  const header=document.createElement('div');header.className='trend-head';
+  card.prepend(header);header.append(heading,summary,button);
+  if(Number.isFinite(p?.current)&&!p.blocked&&!p.ph_model_limit&&!p.soak_scenarios){
+    const next=chartProjectionValue(p,Math.min(now+6*3600000,p.horizon??end));
+    if(Number.isFinite(next)){
+      const delta=next-p.current,flat=Math.abs(delta)<(key==='ph'?.005:.05);
+      const arrow=document.createElement('span');
+      arrow.textContent=flat?' →':delta>0?' ↗':' ↘';
+      arrow.setAttribute('aria-label',flat?'steady':delta>0?'rising':'falling');
+      arrow.className='trend-direction';summary.after(arrow);
+    }
+  }
+  header.after(svg);
+  const info=card.querySelector('.chart-model-details'),basis=card.querySelector('.forecast-basis');
+  if(basis&&info)info.append(basis);
+}
+
+function setupTrendScreen(){
+  const tab=$('tab-trends'),windowSelect=$('trendWindow'),charts=$('trendCharts');
+  const row=document.createElement('div');row.className='trend-tools';
+  windowSelect.setAttribute('aria-label','History window');
+  tab.prepend(row);row.append(tab.querySelector('h2'),windowSelect);
+  const guide=tab.querySelector('p.help');
+  if(guide&&guide.textContent.startsWith('Samples,'))guide.remove();
+  charts.insertAdjacentHTML('beforebegin','<div class="trend-guide"><span>History</span><span>Forecast ≈</span><span>Now</span><span>Target</span></div>');
+  const settings=$('trendActivity').closest('details');
+  if(settings)charts.after(settings);
+  if($('chartBoundsSettings'))charts.after($('chartBoundsSettings'));
+  const range=$('chartRangeControls'),tools=document.createElement('div');
+  tools.className='trend-adjust';
+  tools.append($('chartPanBack'),$('chartPanForward'),$('chartMagnify'),$('chartReduce'),$('chartScaleMode'));
+  range.querySelector('summary').after(tools);
+  $('chartCustom').textContent='Options';
+  $('chartZoomIn').closest('.two').hidden=true;
+  $('chartCustom').setAttribute('aria-controls',range.id);
+  range.addEventListener('toggle',()=>$('chartCustom').setAttribute('aria-expanded',String(range.open)));
+  const resetPresets=()=>chartViewer.querySelectorAll('[data-chart-preset]').forEach(b=>b.setAttribute('aria-pressed','false'));
+  chartViewer.addEventListener('close',()=>{range.open=false;resetPresets();});
+  range.addEventListener('click',e=>{
+    if(e.target.closest('#applyChartRange,.trend-adjust button'))resetPresets();
+  });
+  const scaleFields=$('chartScaleMin').closest('.two');
+  const syncScaleFields=()=>{
+    scaleFields.hidden=$('applyChartScale').hidden=$('chartScaleMode').value!=='custom';
+  };
+  range.addEventListener('toggle',syncScaleFields);
+  $('chartScaleMode').addEventListener('change',syncScaleFields,true);
+  const style=document.createElement('style');
+  style.textContent=`
+  #tab-trends{padding:10px;background:transparent;border:none;box-shadow:none}
+  .app-ui .tabs button[data-tab="trends"].active{background:#214940!important;color:#a5f2dc!important}
+  #tab-trends>label[for=trendWindow],.chart-quick-controls label[for=chartScaleMode]{display:none}
+  .trend-tools,.trend-head,.trend-guide,.trend-adjust{display:flex;align-items:center;gap:8px}
+  .trend-tools{justify-content:space-between}.trend-tools h2{margin:0;font-size:18px}
+  #trendWindow{width:auto;max-width:55%;margin:0;font-size:14px;min-height:40px;padding:7px}
+  .trend-guide{font-size:11px;color:#b6cdd6;justify-content:space-between;margin:10px 0}
+  .trend-guide span:before{content:'';display:inline-block;width:15px;border-top:2px solid #65e5bc;vertical-align:middle;margin-right:4px}
+  .trend-guide span:nth-child(2):before{border-top:2px dashed #ed8cfa}
+  .trend-guide span:nth-child(3):before{width:0;height:12px;border-left:2px dashed #e0f8ff;border-top:0}
+  .trend-guide span:last-child:before{height:9px;background:#284746;border:0}
+  .app-ui #trendCharts .trend-card{padding:4px 12px 9px;background:#142630;border:1px solid #2d4854;border-radius:15px;margin:0 0 9px}
+  .app-ui #trendCharts .trend-head h3{font-size:15px;padding:0;margin:0;flex:1}
+  .app-ui #trendCharts .chart-summary{margin:0;font-size:16px;max-width:55%;line-height:1.2}
+  .trend-direction{color:#90dfce}
+  .app-ui #trendCharts .trend-head [data-expand-chart]{position:static;width:40px;padding:0;background:none;border:none;font-size:20px;color:#92dfcf}
+  .trend-head [data-expand-chart]:after{content:'';position:absolute;inset:0 0 auto;height:44px}
+  .app-ui #trendCharts svg[data-trend-view]{height:64px;display:block;margin:0;padding:0;background:none}
+  #trendCharts svg>text,#trendCharts svg>line:not([data-now-line],[data-inspection-marker]),#trendCharts svg g[clip-path]>text,#trendCharts [data-trend-marker],#trendCharts .chart-key,#trendCharts .chart-model-details,#trendCharts .chart-edge-limits{display:none}
+  #trendCharts [data-chart-bound]{opacity:.3}
+  #trendCharts .chart-targets,#trendCharts .chart-warning{font-size:12px;line-height:1.35;margin:4px 0 0}
+  .app-ui #trendCharts .chart-readout{display:none}
+  .app-ui #trendCharts .trend-card:has([data-inspection-marker]) .chart-readout{display:flex;position:absolute;top:0;left:0;right:0;margin:0;pointer-events:none}
+  .app-chart-screen .chart-quick-controls button{flex:1;padding:5px;min-width:0}
+  .trend-adjust{gap:5px;margin:6px 0}.trend-adjust button{padding:4px;min-width:34px;min-height:40px}
+  .trend-adjust select{width:auto;min-width:0;margin:0;flex:1;font-size:14px}
+  #chartViewer #expandedChart .chart-key>summary{display:list-item;cursor:pointer;color:#9de1d5;padding:6px;min-height:36px}
+  #chartViewer #expandedChart .chart-key .key-items [hidden]{display:none}
+  #chartViewer #expandedChart .chart-key:not([open]) .key-items{display:none}
+  #chartViewer #expandedChart .chart-key .key-items{flex-wrap:wrap;max-height:22dvh;overflow:auto;gap:6px 12px}
+  #chartViewer #expandedChart .chart-key{padding:0}
+  #chartViewer #expandedChart .chart-key[open]{position:absolute;bottom:0;left:0;right:0;padding:8px 14px;background:#142630;z-index:3}
+  `;
+  document.head.append(style);
 }
 // Interaction layer only: no chemistry/model/storage-schema changes.
 let appWorkflowState=null;
@@ -2885,12 +2999,12 @@ body.app-ui:has(#tab-chemistry:not([hidden]) .dashboard-actions):not(.water-entr
  --water-mint:#88deca;--water-dim:#acc5ce;--water-line:#294350;
  padding-top:max(10px,env(safe-area-inset-top));
 }
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions) .brand{margin:0;min-height:46px;gap:9px}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions) .brand .logo-mark{width:52px!important;height:44px!important}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions) .brand h1{font-size:21px}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions) .brand-model{display:none}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions)>.status:not(:has(.is-sign-in)){margin:-46px 0 0 auto;width:fit-content;max-width:34%;min-height:46px}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #spaContext{padding:3px 0 8px;gap:2px 12px;margin-bottom:6px;font-size:12px;line-height:1.5;align-items:center}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) .brand{margin:0;min-height:46px;gap:9px}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) .brand .logo-mark{width:52px!important;height:44px!important}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) .brand h1{font-size:21px}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) .brand-model{display:none}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]))>.status:not(:has(.is-sign-in)){margin:-46px 0 0 auto;width:fit-content;max-width:34%;min-height:46px}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) #spaContext{padding:3px 0 8px;gap:2px 12px;margin-bottom:6px;font-size:12px;line-height:1.5;align-items:center}
 body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not([open]) summary{min-height:32px;display:flex;align-items:center}
 body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not([open]) summary:after{content:' ›';margin-left:6px}
 .app-ui:not(.water-entry-open) #tab-chemistry:has(.dashboard-actions){padding:0;background:transparent;border:0;box-shadow:none}

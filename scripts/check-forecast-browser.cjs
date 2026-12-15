@@ -33,11 +33,30 @@ fs.mkdirSync(out,{recursive:true});
     // reject the fixed navigation even on the published baseline; a real tap
     // still checks visibility, stability and hit-targets (no forced action).
     await page.locator('[data-tab="trends"]').tap();
+    if(journey===journeys[0]){
+     const cards=page.locator('#trendCharts .trend-card').first();
+     await cards.waitFor();
+     await page.screenshot({path:path.join(out,name+'-overview.png')});
+     assert.ok(await cards.evaluate(c=>c.offsetHeight<235&&c.querySelector('[data-now-line]')&&!!c.querySelector('[data-target-band]')),name+' compact forecast with now and targets');
+    }
     for(const key of ['fc_ppm','ph','ta_ppm']){
      const button=page.locator('[data-expand-chart="'+key+'"]');if(!await button.count())continue;
      await button.tap();await page.locator('#chartViewer').waitFor({state:'visible'});
      await page.waitForFunction(()=>history.state?.spaDialog==='chartViewer');
      const svg=page.locator('#expandedChart svg').first();await svg.waitFor({state:'visible'});
+     assert.equal(await svg.locator('[data-now-line]').count(),1);
+     if(journey===journeys[0]&&key==='fc_ppm'){
+      await page.locator('#chartCustom').tap();
+      await page.locator('#chartScaleMode').waitFor({state:'visible',timeout:3000});
+      await page.screenshot({path:path.join(out,name+'-chart-options.png')});
+      await page.locator('#chartCustom').tap();
+      await page.locator('[data-chart-preset="24h"]').tap();
+      await page.locator('#expandedChart .chart-key summary').tap();
+      await page.locator('#expandedChart .key-items').waitFor({state:'visible',timeout:3000});
+      await page.screenshot({path:path.join(out,name+'-chart-key.png')});
+      await page.locator('#expandedChart .chart-key summary').tap();
+     }
+     assert.ok(await page.locator('.chart-quick-controls').evaluate(n=>n.scrollWidth<=n.clientWidth+1),name+' range controls fit');
      assert.doesNotMatch(await svg.evaluate(n=>n.outerHTML),/NaN|Infinity|undefined/,name+' '+journey.id+' finite chart');
      if(!journey.expected[key].numeric){
       const state=await page.evaluate(key=>{const p=key==='fc_ppm'?fcProjection(activeEvents()):balanceProjection(activeEvents(),key);return {kind:p.forecast_kind,reason:p.interruption?.message||p.status};},key);

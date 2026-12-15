@@ -1,0 +1,112 @@
+// Both sizes use the original plot, its time domain and its inspection metadata.
+function decorateTrendPlot(card,svg,meta,expanded){
+  if(svg.hasAttribute('data-trend-view'))return;
+  svg.dataset.trendView=expanded?'detail':'overview';
+  const {geometry:g,scale,key,start,end,projection:p}=meta;
+  const b=chartBounds(key),y=v=>chartUiValueY(key,v,scale,g);
+  const ink=svg.querySelector('g[clip-path]'),now=Date.now();
+  ink.insertAdjacentHTML('afterbegin','<rect data-target-band="" x="50" width="470" y="'+y(b.upper)+'" height="'+Math.max(0,y(b.lower)-y(b.upper))+'" fill="#75e5bf" opacity=".09" pointer-events="none"/>');
+  if(start<=now&&now<=end&&end>start){
+    const x=50+470*(now-start)/(end-start);
+    svg.insertAdjacentHTML('beforeend','<line data-now-line="" x1="'+x+'" x2="'+x+'" y1="'+g.top+'" y2="'+g.bottom+'" stroke="#e0f8ff" stroke-width="1.4" stroke-dasharray="4 3" pointer-events="none" vector-effect="non-scaling-stroke"/>');
+    if(expanded)svg.insertAdjacentHTML('beforeend','<text data-now-label="" x="'+x+'" y="'+(g.top+g.font)+'" text-anchor="middle" fill="#eefaff" font-size="'+g.font+'" stroke="#101c23" stroke-width="4" paint-order="stroke" pointer-events="none">Now</text>');
+  }
+  if(expanded){
+    const legend=card.querySelector('.chart-key');
+    legend.querySelector('summary').textContent='Chart key · targets';
+    legend.querySelector('.key-items').insertAdjacentHTML('afterbegin','<span class="key-item"><i style="background:#284746;width:22px;height:11px"></i>Target range</span>');
+    return;
+  }
+  // Keep the 550-unit horizontal coordinate system for direct touch inspection.
+  svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('viewBox','0 '+(g.top-6)+' 550 '+(g.bottom-g.top+12));
+  const button=card.querySelector('[data-expand-chart]'),heading=card.querySelector('h3');
+  const title={fc_ppm:'Free chlorine',ph:'pH',ta_ppm:'Total alkalinity',ch_ppm:'Calcium hardness'}[key];
+  button.setAttribute('aria-label','Expand '+title+' chart');
+  button.textContent='›';
+  heading.textContent=title;
+  const summary=card.querySelector('.chart-summary');
+  const header=document.createElement('div');header.className='trend-head';
+  card.prepend(header);header.append(heading,summary,button);
+  if(Number.isFinite(p?.current)&&!p.blocked&&!p.ph_model_limit&&!p.soak_scenarios){
+    const next=chartProjectionValue(p,Math.min(now+6*3600000,p.horizon??end));
+    if(Number.isFinite(next)){
+      const delta=next-p.current,flat=Math.abs(delta)<(key==='ph'?.005:.05);
+      const arrow=document.createElement('span');
+      arrow.textContent=flat?' →':delta>0?' ↗':' ↘';
+      arrow.setAttribute('aria-label',flat?'steady':delta>0?'rising':'falling');
+      arrow.className='trend-direction';summary.after(arrow);
+    }
+  }
+  header.after(svg);
+  const info=card.querySelector('.chart-model-details'),basis=card.querySelector('.forecast-basis');
+  if(basis&&info)info.append(basis);
+}
+
+function setupTrendScreen(){
+  const tab=$('tab-trends'),windowSelect=$('trendWindow'),charts=$('trendCharts');
+  const row=document.createElement('div');row.className='trend-tools';
+  windowSelect.setAttribute('aria-label','History window');
+  tab.prepend(row);row.append(tab.querySelector('h2'),windowSelect);
+  const guide=tab.querySelector('p.help');
+  if(guide&&guide.textContent.startsWith('Samples,'))guide.remove();
+  charts.insertAdjacentHTML('beforebegin','<div class="trend-guide"><span>History</span><span>Forecast ≈</span><span>Now</span><span>Target</span></div>');
+  const settings=$('trendActivity').closest('details');
+  if(settings)charts.after(settings);
+  if($('chartBoundsSettings'))charts.after($('chartBoundsSettings'));
+  const range=$('chartRangeControls'),tools=document.createElement('div');
+  tools.className='trend-adjust';
+  tools.append($('chartPanBack'),$('chartPanForward'),$('chartMagnify'),$('chartReduce'),$('chartScaleMode'));
+  range.querySelector('summary').after(tools);
+  $('chartCustom').textContent='Options';
+  $('chartZoomIn').closest('.two').hidden=true;
+  $('chartCustom').setAttribute('aria-controls',range.id);
+  range.addEventListener('toggle',()=>$('chartCustom').setAttribute('aria-expanded',String(range.open)));
+  const resetPresets=()=>chartViewer.querySelectorAll('[data-chart-preset]').forEach(b=>b.setAttribute('aria-pressed','false'));
+  chartViewer.addEventListener('close',()=>{range.open=false;resetPresets();});
+  range.addEventListener('click',e=>{
+    if(e.target.closest('#applyChartRange,.trend-adjust button'))resetPresets();
+  });
+  const scaleFields=$('chartScaleMin').closest('.two');
+  const syncScaleFields=()=>{
+    scaleFields.hidden=$('applyChartScale').hidden=$('chartScaleMode').value!=='custom';
+  };
+  range.addEventListener('toggle',syncScaleFields);
+  $('chartScaleMode').addEventListener('change',syncScaleFields,true);
+  const style=document.createElement('style');
+  style.textContent=`
+  #tab-trends{padding:10px;background:transparent;border:none;box-shadow:none}
+  .app-ui .tabs button[data-tab="trends"].active{background:#214940!important;color:#a5f2dc!important}
+  #tab-trends>label[for=trendWindow],.chart-quick-controls label[for=chartScaleMode]{display:none}
+  .trend-tools,.trend-head,.trend-guide,.trend-adjust{display:flex;align-items:center;gap:8px}
+  .trend-tools{justify-content:space-between}.trend-tools h2{margin:0;font-size:18px}
+  #trendWindow{width:auto;max-width:55%;margin:0;font-size:14px;min-height:40px;padding:7px}
+  .trend-guide{font-size:11px;color:#b6cdd6;justify-content:space-between;margin:10px 0}
+  .trend-guide span:before{content:'';display:inline-block;width:15px;border-top:2px solid #65e5bc;vertical-align:middle;margin-right:4px}
+  .trend-guide span:nth-child(2):before{border-top:2px dashed #ed8cfa}
+  .trend-guide span:nth-child(3):before{width:0;height:12px;border-left:2px dashed #e0f8ff;border-top:0}
+  .trend-guide span:last-child:before{height:9px;background:#284746;border:0}
+  .app-ui #trendCharts .trend-card{padding:4px 12px 9px;background:#142630;border:1px solid #2d4854;border-radius:15px;margin:0 0 9px}
+  .app-ui #trendCharts .trend-head h3{font-size:15px;padding:0;margin:0;flex:1}
+  .app-ui #trendCharts .chart-summary{margin:0;font-size:16px;max-width:55%;line-height:1.2}
+  .trend-direction{color:#90dfce}
+  .app-ui #trendCharts .trend-head [data-expand-chart]{position:static;width:40px;padding:0;background:none;border:none;font-size:20px;color:#92dfcf}
+  .trend-head [data-expand-chart]:after{content:'';position:absolute;inset:0 0 auto;height:44px}
+  .app-ui #trendCharts svg[data-trend-view]{height:64px;display:block;margin:0;padding:0;background:none}
+  #trendCharts svg>text,#trendCharts svg>line:not([data-now-line],[data-inspection-marker]),#trendCharts svg g[clip-path]>text,#trendCharts [data-trend-marker],#trendCharts .chart-key,#trendCharts .chart-model-details,#trendCharts .chart-edge-limits{display:none}
+  #trendCharts [data-chart-bound]{opacity:.3}
+  #trendCharts .chart-targets,#trendCharts .chart-warning{font-size:12px;line-height:1.35;margin:4px 0 0}
+  .app-ui #trendCharts .chart-readout{display:none}
+  .app-ui #trendCharts .trend-card:has([data-inspection-marker]) .chart-readout{display:flex;position:absolute;top:0;left:0;right:0;margin:0;pointer-events:none}
+  .app-chart-screen .chart-quick-controls button{flex:1;padding:5px;min-width:0}
+  .trend-adjust{gap:5px;margin:6px 0}.trend-adjust button{padding:4px;min-width:34px;min-height:40px}
+  .trend-adjust select{width:auto;min-width:0;margin:0;flex:1;font-size:14px}
+  #chartViewer #expandedChart .chart-key>summary{display:list-item;cursor:pointer;color:#9de1d5;padding:6px;min-height:36px}
+  #chartViewer #expandedChart .chart-key .key-items [hidden]{display:none}
+  #chartViewer #expandedChart .chart-key:not([open]) .key-items{display:none}
+  #chartViewer #expandedChart .chart-key .key-items{flex-wrap:wrap;max-height:22dvh;overflow:auto;gap:6px 12px}
+  #chartViewer #expandedChart .chart-key{padding:0}
+  #chartViewer #expandedChart .chart-key[open]{position:absolute;bottom:0;left:0;right:0;padding:8px 14px;background:#142630;z-index:3}
+  `;
+  document.head.append(style);
+}
