@@ -33,6 +33,7 @@ function setupUiPerformance(){
  buildDecayModel=uiPerformanceMemo('buildDecayModel',buildDecayModel);
  acidDoseCalibration=uiPerformanceMemo('acidDoseCalibration',acidDoseCalibration);
  validForecastReviews=uiPerformanceMemo('validForecastReviews',validForecastReviews);
+ timestampCorrectedReview=uiPerformanceMemo('timestampCorrectedReview',timestampCorrectedReview);
  predictionErrorLearning=uiPerformanceMemo('predictionErrorLearning',predictionErrorLearning);
  automaticDosePairs=uiPerformanceMemo('automaticDosePairs',automaticDosePairs);
  balanceProjection=uiPerformanceScope(balanceProjection);fcProjection=uiPerformanceScope(fcProjection);

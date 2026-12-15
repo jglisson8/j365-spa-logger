@@ -34,7 +34,7 @@ function predictionErrorLearning(p,events,key,now=Date.now()){
  const cutoff=Math.min(now,p.prediction_as_of??predictionInputs.get(p)?.now??now),context=predictionContext(p,events,key,cutoff),fill=fillAtTime(events,new Date(cutoff).toISOString()),seen=new Set(),groups=new Map(),eligible=[];
  for(const r of validForecastReviews(events,key)){
   const at=modelTime(r.event),basis=r.prediction_basis;
-  if(!Number.isFinite(r.error)||!Number.isFinite(r.anchor_time)||at==null||at>cutoff||r.anchor_time>=at||r.event.created_at&&parseSpaTime(r.event.created_at)>cutoff||isStripParameter(r.event,key)||r.event.historical||r.extrapolated&&basis?.version!==1)continue;
+  if(!Number.isFinite(r.error)||!Number.isFinite(r.anchor_time)||at==null||at>cutoff||r.anchor_time>=at||r.recalculation_available_at>cutoff||r.event.created_at&&parseSpaTime(r.event.created_at)>cutoff||isStripParameter(r.event,key)||r.event.historical||r.extrapolated&&basis?.version!==1)continue;
   if(tabletOverlap(events,r.anchor_time,at,effectiveModelFill(r.event,events)).length)continue;
   if(key!=='fc_ppm'&&highChlorineTest(events,effectiveModelFill(r.event,events),at))continue;
   const id=r.event.id??r.event.timestamp;if(seen.has(id))continue;seen.add(id);
