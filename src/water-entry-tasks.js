@@ -8,7 +8,7 @@ function setupWaterEntryTasks(){
   const header=document.createElement('header');header.id='waterEntryHeader';header.hidden=true;header.innerHTML='<button type="button" class="secondary" id="closeWaterEntry">‹ Back</button><h2 id="waterEntryTitle">Test water</h2>';
   form.before(header);
   const actions=document.createElement('section');actions.id='waterEntryActions';actions.innerHTML='<div class="water-task-actions"><button type="button" id="startWaterTest" class="primary">Test water</button></div><button type="button" class="secondary" id="waterEntryResume" hidden>Resume entry</button>';
-  header.before(actions);actions.querySelector('.water-task-actions').append($('quickLogDose'));$('quickLogDose').textContent='Add chemicals';$('quickLogDose').className='secondary';form.querySelector('.entry-shortcuts')?.remove();
+  header.before(actions);actions.querySelector('.water-task-actions').append($('quickLogDose'));$('quickLogDose').textContent='Log dose';$('quickLogDose').className='secondary';form.querySelector('.entry-shortcuts')?.remove();
   const measurements=document.createElement('section');measurements.id='entryMeasurements';
   const grid=$('fc').closest('.two'),heading=[...form.children].find(e=>e.classList.contains('subhead'));
   heading.before(measurements);measurements.append(heading,$('testSourceControls'),grid);

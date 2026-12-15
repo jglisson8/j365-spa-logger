@@ -15,8 +15,39 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.equal(await page.locator('.right-now-tile').count(),3);
    assert.match(await page.locator('[data-current-parameter="ph"] .sample-age').textContent(),/15 min ago/);
    assert.match(await page.locator('#nextActions').textContent(),/enjoy the tub/i);
+   assert.equal(await page.locator('#waterOutlook').count(),1,'Water dashboard shows the upcoming outlook');
+   assert.equal(await page.locator('#recentWaterActivity time').count(),2);
+   assert.doesNotMatch(await page.locator('#recentWaterActivity').textContent(),/\.\d{5,}/);
+   assert.deepEqual(await page.evaluate(()=>dashboardTimes(SpaTime.parse('2026-10-31T20:00')).map(([,at])=>SpaTime.input(at))),['2026-11-01T08:00','2026-11-01T20:00']);
+   assert.deepEqual(await page.evaluate(()=>dashboardTimes(SpaTime.parse('2026-03-07T19:59')).map(([,at])=>SpaTime.input(at))),['2026-03-07T20:00','2026-03-08T08:00']);
+   assert.ok(await page.evaluate(()=>{
+    const now=Date.now(),p=balanceProjection(activeEvents(),'ph',now);
+    return [{blocked:true},{ph_model_limit:{value:9}},{current:null},{forecast_stop:now}].every(change=>
+     dashboardForecast({...p,...change},'ph',{id:'test'},dashboardTimes(now),now).cells.every(v=>v==='—'));
+   }));
+   for(const key of ['fc_ppm','ph','ta_ppm']){
+    const expected=await page.evaluate(key=>{
+     const e=activeEvents(),p=key==='fc_ppm'?fcProjection(e):balanceProjection(e,key);
+     return [chartThresholdSummary(p,key),chartProjectionValue(p,SpaTime.parse('2026-11-10T20:00'))];
+    },key);
+    const row=page.locator('[data-outlook="'+key+'"]');
+    if(expected[0].includes('target in'))assert.ok((await row.textContent()).includes(expected[0]));
+    assert.ok((await row.textContent()).includes('≈'+expected[1].toFixed(key==='ta_ppm'?0:key==='ph'?2:1)));
+   }
+   for(const width of [360,393]){
+    await page.setViewportSize({width,height:740});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    for(const id of ['startWaterTest','quickLogDose'])assert.ok(await page.evaluate(id=>{
+     const b=document.getElementById(id).getBoundingClientRect();
+     return b.top>=0&&b.bottom<document.querySelector('.tabs').getBoundingClientRect().top;
+    },id));
+   }
+   await page.setViewportSize({width:393,height:852});
    await page.clock.runFor(60000);assert.match(await page.locator('[data-current-parameter="ph"] .sample-age').textContent(),/16 min ago/,'Visible current values and test ages refresh without a manual reload');
    await page.locator('#nextActions').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-quick-care-values.png')});
+   await page.locator('#recentWaterActivity button').tap();
+   assert.equal(await page.locator('#tab-history').isVisible(),true);
+   await page.locator('[data-tab="chemistry"]').tap();
    const before=await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2'));
    await page.locator('[data-current-parameter="ph"]').tap();assert.equal(await page.locator('#chartViewer').evaluate(el=>el.open),true);assert.ok(await page.locator('#expandedChart svg').count());await page.evaluate(()=>chartViewer.close());
    await page.locator('#quickLogDose').tap();const row=page.locator('#doses .dose-row');await row.locator('[data-dose-shortcut]').first().tap();

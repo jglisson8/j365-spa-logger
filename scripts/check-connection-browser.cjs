@@ -29,6 +29,8 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
      await label.waitFor({state:'visible'});assert.equal(await label.textContent(),scenario==='pages'?'Open secure app':'Sign in with GitHub');assert.equal(await link.getAttribute('href'),scenario==='pages'?'https://j365-spa-sync.jglisson8.workers.dev/':'/auth/start');assert.ok((await link.boundingBox()).height>=44);
      if(scenario==='pending')assert.match(await page.locator('#identity').textContent(),/Checking secure connection/);
      if(scenario==='bound-label'){
+      assert.equal(await page.locator('#waterOutlook').count(),0,'No fabricated outlook for unavailable projections');
+      assert.ok(await page.evaluate(()=>document.getElementById('quickLogDose').getBoundingClientRect().bottom<document.querySelector('.tabs').getBoundingClientRect().top),'Multiple alerts cannot bury logging controls');
       assert.equal(await page.locator('.right-now-tile').count(),3);assert.equal(await page.locator('[data-current-parameter="ph"] .estimate-value').textContent(),'pH: ≈9+ · Last measured: 8+');assert.ok(await page.locator('#pwaStatus').count(),'Startup reaches update controls');
       const cards=page.locator('#nextActions > .action-card');assert.equal(await cards.count(),2);assert.match(await cards.nth(0).textContent(),/Test FC/);assert.match(await cards.nth(1).textContent(),/Test pH/);
       for(const key of ['ph','ta_ppm']){const alert=page.locator('[data-action-alert="'+key+'"]');assert.equal(await alert.isVisible(),true);assert.equal(await alert.locator('xpath=ancestor::details').count(),0);}

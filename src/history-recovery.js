@@ -7,6 +7,9 @@ function renderHistoryRecovery(){
  const panel=$('historyRecovery');if(!panel||guestPage())return;
  const blocked=historyNeedsRecovery(),s=SpaHistoryStorage.status();panel.hidden=!blocked&&!historyRecoveryMessage;
  document.body.classList.toggle('history-recovery',blocked);
+ // Guidance stays hidden during recovery, but an unsaved draft remains accessible.
+ const actions=$('waterEntryActions'),guidance=$('nextActions');
+ if(blocked&&actions&&guidance?.contains?.(actions))guidance.before(actions);
  if($('historyRecoveryTrends'))$('historyRecoveryTrends').hidden=!blocked;
  $('historyRecoveryTitle').textContent=blocked?'Saved history needs recovery':'History recovered';
  $('historyRecoveryText').textContent=blocked?(s.backup_available?'Showing the last readable device backup. ':'No readable device backup is available. ')+'Saving and uploads are paused to protect your records. Recover from GitHub or use the device backup. Recent unsynced entries may be missing; the damaged copy is retained.':historyRecoveryMessage;
