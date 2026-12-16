@@ -36,9 +36,11 @@ function setupHistoryFilters(){
  $('history').before(panel);const more=document.createElement('button');more.id='historyLoadMore';more.type='button';more.className='secondary';more.textContent='Show more matching entries';$('history').after(more);
  const options=(node,rows,value)=>{node.innerHTML=rows.map(([key,label])=>'<option value="'+esc(key)+'">'+esc(label)+'</option>').join('');if(value!=='all'&&!rows.some(([key])=>key===value)){const option=document.createElement('option');option.value=value;option.textContent='Selected item (not in loaded records)';node.append(option);}node.value=value;};
  options($('historyCategory'),HISTORY_CATEGORIES,historyFilterState.category);
+ const categories=setupHistoryCategories(panel);
  const source=()=>($('showOriginals').checked?read():activeEvents()).filter(e=>!e.weather_for_event_id);
  const refresh=()=>{
    const all=source(),state=historyFilterState,category=state.category;
+   for(const button of categories.children)button.setAttribute('aria-pressed',String(button.dataset.historyCategory===category));
    $('historyCategory').value=category;$('historySubfilters').hidden=!['tests','additions','service','water'].includes(category);$('historyProductField').hidden=category!=='additions';$('historySetField').hidden=category!=='service';
    let details=HISTORY_TEST_FIELDS;
    if(category==='additions')details=HISTORY_ADDITION_KINDS;

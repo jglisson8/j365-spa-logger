@@ -4,7 +4,7 @@ const fill={id:'fill',type:'water_change',full:true,timestamp:'2026-09-01T12:00'
 const event=(id,type,extra={})=>({id,type,timestamp:'2026-10-20T12:00',fill_cycle_id:'fill',...extra});
 const records=[fill,event('old-ph','chemistry',{timestamp:'2026-09-02',date_precision:'date_only',ph_bounds:{operator:'>=',value:8}}),
  event('fc-zero','chemistry',{fc_ppm:0,cc_ppm:0}),event('mixed','chemistry',{fc_ppm:1.8,ph:7.4,ta_ppm:60}),event('acid-test','chemistry',{ph:7.8,acid_demand_drops:0}),
- event('bleach','chemical_addition',{product:'7.5% liquid bleach',amount:.333,unit:'cup'}),event('dichlor','chemical_addition',{product:'Dichlor',amount:2,unit:'tsp'}),event('acid','chemical_addition',{product:'Leisure Time Spa Down',amount:3,unit:'tbsp'}),event('baking','chemical_addition',{product:'Baking soda',amount:1,unit:'tbsp'}),event('boric','chemical_addition',{product:'Boric acid',amount:10,unit:'grams'}),event('calcium','chemical_addition',{product:'Calcium increaser',amount:1,unit:'tsp'}),event('unknown','chemical_addition',{product:'Unidentified product',amount:1,unit:'tsp'}),
+ event('bleach','chemical_addition',{test_before_dose_id:'mixed',product:'7.5% liquid bleach',amount:.333,unit:'cup'}),event('dichlor','chemical_addition',{product:'Dichlor',amount:2,unit:'tsp'}),event('acid','chemical_addition',{product:'Leisure Time Spa Down',amount:3,unit:'tbsp'}),event('baking','chemical_addition',{product:'Baking soda',amount:1,unit:'tbsp'}),event('boric','chemical_addition',{product:'Boric acid',amount:10,unit:'grams'}),event('calcium','chemical_addition',{product:'Calcium increaser',amount:1,unit:'tsp'}),event('unknown','chemical_addition',{product:'Unidentified product',amount:1,unit:'tsp'}),
  event('rinse-a','maintenance',{activity:'filter_rinse',filter_set:'A'}),event('rinse-b','maintenance',{activity:'filter_rinse',filter_set:'B'}),event('bulb','maintenance',{activity:'uv_bulb_replace'}),event('purge','maintenance',{activity:'custom',custom_activity:'Plumbing purge'}),
  event('top','water_top_off',{gallons:5}),event('partial','water_change',{full:false,gallons:50}),event('note','note',{notes:'Water clear'}),event('weather','note',{weather_for_event_id:'bleach',weather_context:{source:'test'}}),
  ...Array.from({length:125},(_,i)=>event('soak-'+i,'soak',{timestamp:new Date(Date.parse('2026-10-20T13:00Z')+i*60000).toISOString(),bathers:1,duration_minutes:15}))];
@@ -13,6 +13,18 @@ const tick=()=>new Promise(r=>setTimeout(r,20));
 (async()=>{const dom=make(),w=dom.window,d=w.document,$=id=>d.getElementById(id);await tick();const original=w.localStorage.getItem('j365_spa_events_v2'),training=w.eval('JSON.stringify(trainingEvents())');
  const choose=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new w.Event('change',{bubbles:true}));};const entries=()=>d.querySelectorAll('#history .entry').length;
  assert.equal(entries(),100);assert.equal($('historyLoadMore').hidden,false);assert.ok(!$('history').textContent.includes('Weather'));
+ assert.equal(w.eval("historyClock({timestamp:'2026-11-13T00:00Z'})"),'5:00 PM MST');
+ assert.equal(w.eval("historyDay({timestamp:'2026-11-13T00:00Z'})"),'2026-11-12');
+ assert.equal(w.eval("historyDay({timestamp:'2026-11-13',date_precision:'date_only'})"),'2026-11-13');
+ d.querySelector('[data-history-category="tests"]').click();
+ assert.equal($('historyCategory').value,'tests');
+ assert.match(d.querySelector('[data-history-id="old-ph"] summary').textContent,/Time unknown/);
+ assert.match(d.querySelector('[data-history-id="mixed"] summary').textContent,/1 linked dose/);
+ assert.match(d.querySelector('[data-history-id="fc-zero"] summary').textContent,/FC 0.0/);
+ d.querySelector('[data-history-category="additions"]').click();
+ assert.match(d.querySelector('[data-history-id="bleach"] summary').textContent,/Linked test/);
+ assert.doesNotMatch(d.querySelector('[data-history-id="acid"] summary').textContent,/Linked test/);
+ assert.ok($('historyFilters').contains($('showOriginals')));
  choose('historyCategory','tests');choose('historyDetail','ph');assert.equal(entries(),3);assert.match($('history').textContent,/2026-09-02/,'Filtering occurs before the display cap');assert.match($('historyFilterCount').textContent,/3 matching entries/);assert.equal($('historyLoadMore').hidden,true);
  choose('historyDetail','fc_ppm');assert.equal(entries(),2,'Zero FC is a recorded test, not missing');choose('historyDetail','cc_ppm');assert.equal(entries(),1);choose('historyDetail','acid_demand_drops');assert.equal(entries(),1);choose('historyDetail','ch_ppm');assert.equal(entries(),0);assert.match($('history').textContent,/No matching entries/);
  choose('historyCategory','additions');choose('historyDetail','chlorine');assert.equal(entries(),2);assert.equal($('historyProductField').hidden,false);choose('historyProduct','id:legacy-bleach');assert.equal(entries(),1);assert.match($('history').textContent,/0.333 cup/);choose('historyDetail','cya');assert.equal(entries(),1);assert.match($('history').textContent,/Dichlor/);for(const [kind,name]of [['acid','Spa Down'],['bicarbonate','Baking soda'],['borates','Boric acid'],['calcium','Calcium'],['other','Unidentified']]){choose('historyDetail',kind);assert.equal(entries(),1);assert.match($('history').textContent,new RegExp(name));}

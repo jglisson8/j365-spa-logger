@@ -90,6 +90,19 @@ fs.mkdirSync(out,{recursive:true});
      if(journey.id==='ended-tablets-ph-retains-rise'&&key==='ph')await page.screenshot({path:path.join(out,name+'-tablet-ph-drift-landscape.png')});
      await page.locator('#closeChart').tap();await page.locator('#chartViewer').waitFor({state:'hidden'});await page.waitForFunction(()=>history.state?.spaDialog!=='chartViewer');await page.setViewportSize({width:393,height:852});
     }
+    if(journey.id==='tablet-rounded-acid-and-earlier-ta-anchor'){
+     await page.locator('[data-tab="history"]').tap();
+     await page.locator('#history .entry summary').first().scrollIntoViewIfNeeded();
+     await page.screenshot({path:path.join(out,name+'-history.png')});
+     await page.locator('[data-history-category="additions"]').tap();
+     assert.equal(await page.locator('#historyCategory').inputValue(),'additions');
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+     await page.locator('#history .entry summary').first().tap();
+     await page.locator('#historySheetBody [data-edit]').waitFor({state:'visible'});
+     await page.locator('#historySheetBody [data-remove-record]').waitFor({state:'visible'});
+     await page.locator('#historySheet .sheet-close').tap();
+     await page.locator('#clearHistoryFilters').tap();
+    }
     await page.reload();assert.equal(await page.evaluate(()=>JSON.stringify(read())),stored,name+' '+journey.id+' reload preserves records');
     assert.deepEqual(errors,[],name+' '+journey.id+' browser errors');assert.deepEqual(writes,[],name+' no writes');assert.deepEqual(unexpected,[],name+' no external requests');
     console.log('PASS '+name+' mobile: '+journey.id+' · all forecasts, expansion, touch, landscape, reload');

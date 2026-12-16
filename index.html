@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.85.1',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.86.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -1416,7 +1416,7 @@ $('expandedChart').addEventListener('click',e=>{const target=e.target.closest('[
 enableChartInspection($('trendCharts'));enableChartInspection($('expandedChart'));
 function renderBackup(){const acknowledged=eventAcknowledgedIds(),pending=read().filter(e=>!acknowledged.has(e.id)).length,last=localStorage.getItem('j365_last_backup');$('backupStatus').textContent=`${pending} record(s) awaiting backup${configPending||hasServicePatch()||hasProductPatch()?' · settings awaiting backup':''}. Last successful backup: ${last?new Date(last).toLocaleString(undefined,{timeZone:SpaTime.zone}):'not verified on this device'}.`}
 function historyOrder(a,b){const rank=e=>e.type==='chemistry'?0:e.type==='chemical_addition'?1:2;return compareSpa(b,a)||rank(b)-rank(a)||String(b.created_at||'').localeCompare(String(a.created_at||''))||b.id.localeCompare(a.id)}
-render=function(){const replaced=new Set(read().map(e=>e.supersedes_event_id).filter(Boolean)),events=historyFilterRows(($('showOriginals').checked?read():activeEvents()).filter(e=>!e.weather_for_event_id)).sort(historyOrder);$('history').innerHTML=events.length?events.slice(0,historyDisplayLimit()).map(e=>`<div class="entry"><small>${esc(e.timestamp.replace('T',' '))}${replaced.has(e.id)?' · superseded':''}</small><strong>${esc(e.type.replaceAll('_',' '))} — ${esc(label(e))}</strong>${e.notes?`<small>${esc(e.notes)}</small>`:''}${e.supersedes_event_id?`<small>Corrected record · ${esc(e.correction_reason)}</small>`:''}${!replaced.has(e.id)&&!e.record_removal?`<button class="secondary" data-edit="${esc(e.id)}">Correct</button>${!(e.type==='water_change'&&e.full)?`<button class="secondary" data-remove-record="${esc(e.id)}">Remove</button>`:''} `:''}${e.record_removal&&!replaced.has(e.id)?`<button class="secondary" data-restore-record="${esc(e.id)}">Restore</button>`:''}</div>`).join(''):'No events yet.';renderExtras()};
+render=function(){const replaced=new Set(read().map(e=>e.supersedes_event_id).filter(Boolean)),events=historyFilterRows(($('showOriginals').checked?read():activeEvents()).filter(e=>!e.weather_for_event_id)).sort(historyOrder);$('history').innerHTML=events.length?events.slice(0,historyDisplayLimit()).map(e=>`<div class="entry" data-history-id="${esc(e.id)}"><small>${esc(e.timestamp.replace('T',' '))}${replaced.has(e.id)?' · superseded':''}</small><strong>${esc(e.type.replaceAll('_',' '))} — ${esc(label(e))}</strong>${e.notes?`<small>${esc(e.notes)}</small>`:''}${e.supersedes_event_id?`<small>Corrected record · ${esc(e.correction_reason)}</small>`:''}${!replaced.has(e.id)&&!e.record_removal?`<button class="secondary" data-edit="${esc(e.id)}">Correct</button>${!(e.type==='water_change'&&e.full)?`<button class="secondary" data-remove-record="${esc(e.id)}">Remove</button>`:''} `:''}${e.record_removal&&!replaced.has(e.id)?`<button class="secondary" data-restore-record="${esc(e.id)}">Restore</button>`:''}</div>`).join(''):'No events yet.';renderExtras()};
 let editingRecord=null;
 function correctionTimestampValue(record){const at=modelTime(record);return record.date_precision==='date_only'||at==null?record.timestamp:SpaTime.input(at);}
 function doseCorrectionUnitField(unit){const choices=[...new Set([...units,unit].filter(Boolean))];return '<label for="edit-unit">Dose unit</label><select id="edit-unit" data-field="unit" data-kind="string" required>'+choices.map(value=>'<option value="'+esc(value)+'"'+(value===unit?' selected':'')+'>'+esc(value==='cup'?'US cups':value==='tbsp'?'Tablespoons (tbsp)':value==='tsp'?'Teaspoons (tsp)':value)+'</option>').join('')+'</select><p class="help">Enter the corrected amount in the selected unit. Changing the unit does not convert the number. Weight and volume are not interchangeable.</p>'}
@@ -2311,18 +2311,18 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   for(const name of ['pointerup','pointercancel'])plot.addEventListener(name,e=>{fingers.delete(e.pointerId);if(fingers.size<2&&pinch){const changed=pinch.changed;pinch=null;plot.querySelector('svg g[clip-path]')?.style.removeProperty('transform');if(changed)updateExpandedChart();}});
   // History remains backed by original entries; the sheet delegates existing actions.
   const sheet=document.createElement('dialog');sheet.id='historySheet';sheet.className='app-sheet';sheet.innerHTML='<button type="button" class="secondary sheet-close">Close</button><h2>Entry details</h2><div id="historySheetBody"></div>';document.body.append(sheet);sheet.querySelector('button').onclick=()=>sheet.close();let originalEntry=null,selectedHistoryId=null;
-  const populateHistorySheet=entry=>{originalEntry=entry;const summary=entry.querySelector('summary'),title=summary.cloneNode(true);title.querySelector('time')?.remove();const action=entry.querySelector('[data-edit],[data-remove-record],[data-restore-record]');selectedHistoryId=action?.dataset.edit||action?.dataset.removeRecord||action?.dataset.restoreRecord||null;$('historySheetBody').innerHTML='<p class="help">'+esc(summary.querySelector('time')?.textContent||'')+'</p>'+[...summary.parentElement.children].filter(c=>c!==summary).map(c=>c.outerHTML).join('');sheet.querySelector('h2').textContent=title.textContent;};
+  const populateHistorySheet=entry=>{originalEntry=entry;const summary=entry.querySelector('summary'),title=summary.cloneNode(true);title.querySelector('time')?.remove();const action=entry.querySelector('[data-edit],[data-remove-record],[data-restore-record]');selectedHistoryId=action?.dataset.edit||action?.dataset.removeRecord||action?.dataset.restoreRecord||null;$('historySheetBody').innerHTML='<p class="help">'+esc(summary.dataset.timestamp||summary.querySelector('time')?.textContent||'')+'</p>'+[...summary.parentElement.children].filter(c=>c!==summary).map(c=>c.outerHTML).join('');sheet.querySelector('h2').textContent=summary.dataset.title||title.textContent;};
   const refreshHistorySheet=()=>{if(!sheet.open||!selectedHistoryId)return;const records=read(),seen=new Set();while(!seen.has(selectedHistoryId)){seen.add(selectedHistoryId);const replacement=records.find(e=>e.supersedes_event_id===selectedHistoryId);if(!replacement)break;selectedHistoryId=replacement.id;}const entry=[...$('history').querySelectorAll('.entry')].find(e=>[...e.querySelectorAll('[data-edit],[data-remove-record],[data-restore-record]')].some(b=>(b.dataset.edit||b.dataset.removeRecord||b.dataset.restoreRecord)===selectedHistoryId));if(entry)populateHistorySheet(entry);else{$('historySheetBody').textContent='This entry changed. Close and reopen it from History.';originalEntry=null;}};
   $('history').addEventListener('click',e=>{const summary=e.target.closest('summary');if(!summary||!summary.closest('.entry'))return;e.preventDefault();populateHistorySheet(summary.closest('.entry'));sheet.showModal();});
   sheet.addEventListener('click',e=>{const action=e.target.closest('[data-edit],[data-remove-record],[data-restore-record]');if(!action||!originalEntry)return;const match=[...originalEntry.querySelectorAll('button')].find(b=>b.outerHTML===action.outerHTML);if(match){match.click();if(!action.hasAttribute('data-edit'))sheet.close();}});
   const compactActions=()=>{for(const card of $('nextActions').querySelectorAll('.action-card')){const focus=card.querySelector('[data-action-focus]');if(focus&&!['fill','aeration'].includes(focus.dataset.actionFocus))focus.textContent='Go to field';}};
-  const groupHistory=()=>{let last='';for(const entry of $('history').querySelectorAll('.entry')){const text=entry.querySelector('time,small')?.textContent||'',day=text.match(/\d{4}-\d{2}-\d{2}/)?.[0];if(day&&day!==last){const h=document.createElement('h3');h.className='history-day';h.textContent=day;entry.before(h);last=day;}}};const originalRender=render;render=function(){originalRender();groupHistory();compactActions();refreshHistorySheet();};
+  const originalRender=render;render=function(){originalRender();renderHistoryTimeline();compactActions();refreshHistorySheet();};
   // Browser/Android Back closes the top editor/chart first, including nested sheets.
   const dialogs=[...document.querySelectorAll('dialog')];let handlingBack=false;
   for(const dialog of dialogs){new MutationObserver(()=>{if(dialog.open&&!handlingBack&&history.state?.spaDialog!==dialog.id)history.pushState({...history.state,spaDialog:dialog.id},'');}).observe(dialog,{attributes:true,attributeFilter:['open']});dialog.addEventListener('close',()=>{if(!handlingBack&&history.state?.spaDialog===dialog.id)history.back();});dialog.addEventListener('cancel',e=>{if(history.state?.spaDialog===dialog.id){e.preventDefault();history.back();}});}
   window.addEventListener('popstate',e=>{handlingBack=true;popping=true;for(const d of dialogs)if(d.open&&d.id!==e.state?.spaDialog)d.close();if(e.state?.spaDialog){const d=$(e.state.spaDialog);if(d&&!d.open)d.showModal();}if(e.state?.spaTab&&current!==e.state.spaTab)setTab(e.state.spaTab);queueMicrotask(()=>{handlingBack=false;popping=false;});});
   const settings=document.createElement('details');settings.id='appConnectionSettings';settings.className='optional';settings.innerHTML='<summary>App &amp; connection</summary><p class="help">App '+APP_VERSION+' · installs and offline data are specific to this device and browser.</p>';$('tab-maintenance').append(settings);settings.append($('backupStatus'));queueMicrotask(()=>{const help=$('pwaHelp');if(help){settings.append(help);help.style.display='block';}});
-  groupHistory();compactActions();
+  renderHistoryTimeline();compactActions();
 }
 // Both sizes use the original plot, its time domain and its inspection metadata.
 function decorateTrendPlot(card,svg,meta,expanded){
@@ -3505,9 +3505,11 @@ function setupHistoryFilters(){
  $('history').before(panel);const more=document.createElement('button');more.id='historyLoadMore';more.type='button';more.className='secondary';more.textContent='Show more matching entries';$('history').after(more);
  const options=(node,rows,value)=>{node.innerHTML=rows.map(([key,label])=>'<option value="'+esc(key)+'">'+esc(label)+'</option>').join('');if(value!=='all'&&!rows.some(([key])=>key===value)){const option=document.createElement('option');option.value=value;option.textContent='Selected item (not in loaded records)';node.append(option);}node.value=value;};
  options($('historyCategory'),HISTORY_CATEGORIES,historyFilterState.category);
+ const categories=setupHistoryCategories(panel);
  const source=()=>($('showOriginals').checked?read():activeEvents()).filter(e=>!e.weather_for_event_id);
  const refresh=()=>{
    const all=source(),state=historyFilterState,category=state.category;
+   for(const button of categories.children)button.setAttribute('aria-pressed',String(button.dataset.historyCategory===category));
    $('historyCategory').value=category;$('historySubfilters').hidden=!['tests','additions','service','water'].includes(category);$('historyProductField').hidden=category!=='additions';$('historySetField').hidden=category!=='service';
    let details=HISTORY_TEST_FIELDS;
    if(category==='additions')details=HISTORY_ADDITION_KINDS;
@@ -3534,6 +3536,116 @@ function setupHistoryFilters(){
  $('clearHistoryFilters').onclick=()=>{historyFilterState={category:'all',detail:'all',product:'all',filterSet:'all',limit:100};change();};more.onclick=()=>{historyFilterState.limit+=100;render();};
  const oldRender=render;render=function(){oldRender();refresh();};
  const style=document.createElement('style');style.textContent='#historyFilters{margin:0 0 12px;padding:12px}#historyFilters label{font-size:12px;margin:0 0 5px}#historyFilters select{min-height:44px;font-size:14px;padding:10px}#historyFilters .history-filter-main{display:flex;align-items:flex-end;gap:10px}#historyFilters .history-filter-main>div{flex:1;min-width:0}#clearHistoryFilters{min-height:44px;font-size:12px;flex:none}#historyFilters .history-subfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:10px}#historyFilterCount{margin-bottom:0}#historyLoadMore{display:block;margin:0 auto 18px}';document.head.append(style);render();
+}
+// Presentation only. Keep the original details, delegated actions and audit chain.
+function setupHistoryCategories(panel){
+ const select=$('historyCategory'),group=document.createElement('div');
+ select.parentElement.hidden=true;
+ group.className='history-choices';group.setAttribute('role','group');group.setAttribute('aria-label','Activity category');
+ const names={all:'All',additions:'Doses',water:'Water',notes:'Notes'};
+ for(const [key,label] of HISTORY_CATEGORIES){
+  const button=document.createElement('button');button.type='button';button.className='secondary';
+  button.dataset.historyCategory=key;button.textContent=names[key]||label;
+  button.onclick=()=>{if(select.value!==key){select.value=key;select.dispatchEvent(new Event('change'));}};
+  group.append(button);
+ }
+ panel.prepend(group);
+ const tools=panel.querySelector('.history-filter-main');
+ panel.append(tools);tools.prepend($('showOriginals').closest('label'));
+ const style=document.createElement('style');style.textContent=`
+ #historyFilters .history-choices{display:flex;flex-wrap:wrap;gap:6px}
+ #historyFilters .history-choices button{flex:1 0 auto;width:auto;min-height:44px;padding:6px 12px;border-radius:24px;font-size:14px;margin:0}
+ #historyFilters button[aria-pressed=true]{background:#80d8c6;color:#09222a;border-color:#80d8c6;font-weight:700}
+ #historyFilters .history-filter-main{align-items:center;justify-content:space-between;margin-top:8px}
+ #historyFilters label.inline{margin:0;min-height:44px;display:flex;align-items:center;gap:7px}
+ #historyFilters #clearHistoryFilters{width:auto;padding:6px 9px;margin:0}
+ #historyFilters #clearHistoryFilters:disabled{display:none}
+ .app-ui #history{padding:0 12px}
+ .app-ui #history .history-day{padding:10px 6px;background:#142936;border-radius:6px}
+ .app-ui #history .entry{border-left:none;margin:0}
+ #history .entry:before,#history .entry summary:after,#history .entry summary::-webkit-details-marker{display:none}
+ .app-ui #history .entry summary{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:10px;padding:13px 0;list-style:none;cursor:pointer;line-height:1.4}
+ #history .activity-icon{width:32px;height:32px;border-radius:10px;background:#203844;display:grid;place-items:center;color:#90dcca}
+ #history .activity-body{overflow-wrap:anywhere;font-size:15px;font-weight:550;color:#edf6fa}
+ #history .activity-meta,#history .activity-link,#history .activity-open{display:block;font-size:12px;font-weight:500;color:#adbfca}
+ #history .activity-link,#history .activity-open{color:#8adccc}
+ #history .activity-meta{margin-bottom:3px}
+ #history .activity-link{margin-top:4px;border-left:2px solid;padding-left:6px}
+ `;document.head.append(style);
+ return group;
+}
+
+const historyIcons={
+ tests:['Test','M8 3h8M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8'],
+ additions:['Dose','M12 2C9 7 5 11 5 15a7 7 0 0 0 14 0C19 11 15 7 12 2ZM9 14h6m-3-3v6'],
+ soaks:['Soak','M3 12h18l-2 7H5ZM7 8q-2-2 0-5m5 5q-2-2 0-5m5 5q-2-2 0-5'],
+ service:['Service','M13 4a6 6 0 0 0-1 7l-9 8 2 2 9-8a6 6 0 0 0 7-7l-4 4-4-3 3-4Z'],
+ water:['Water','M3 7q4-4 9 0t9 0M3 12q4-4 9 0t9 0M3 17q4-4 9 0t9 0'],
+ notes:['Note','M5 3h14v18H5ZM9 8h6m-6 4h6m-6 4h4']
+};
+let historyTimeFormat;
+function historyDay(e){
+ const instant=SpaTime.event(e);
+ return Number.isFinite(instant)?SpaTime.day(instant):e.timestamp.slice(0,10);
+}
+function historyClock(e){
+ if(e.date_precision==='date_only'||!e.timestamp.includes('T'))return 'Time unknown';
+ const instant=SpaTime.event(e);
+ if(Number.isFinite(instant)){
+  historyTimeFormat??=new Intl.DateTimeFormat('en-US',{timeZone:SpaTime.zone,hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+  return historyTimeFormat.format(instant).replace(/\s/g,' ');
+ }
+ const [hours,minutes]=e.timestamp.slice(11,16).split(':');
+ return (Number(hours)%12||12)+':'+minutes+(Number(hours)<12?' AM':' PM');
+}
+function historyLinks(records){
+ const links=new Map(),counts=new Map(),byId=new Map(records.map(e=>[e.id,e]));
+ const next=new Map(records.filter(e=>e.supersedes_event_id).map(e=>[e.supersedes_event_id,e]));
+ for(const dose of records){
+  if(dose.type!=='chemical_addition'||next.has(dose.id))continue;
+  let test=byId.get(dose.test_before_dose_id||dose.source_test_id||dose.calculation?.acid_response_correction?.test_id);
+  const seen=new Set();
+  while(test&&next.has(test.id)&&!seen.has(test.id)){seen.add(test.id);test=next.get(test.id);}
+  if(test?.type!=='chemistry'||seen.has(test.id)||test.fill_cycle_id!==dose.fill_cycle_id)continue;
+  links.set(dose.id,'Linked test · '+(historyDay(dose)===historyDay(test)?'':historyDay(test)+' · ')+historyClock(test));
+  counts.set(test.id,(counts.get(test.id)||0)+1);
+ }
+ for(const [id,n] of counts)links.set(id,n+' linked dose'+(n===1?'':'s'));
+ return links;
+}
+
+function renderHistoryTimeline(){
+ const records=read(),byId=new Map(records.map(e=>[e.id,e])),links=historyLinks(records);
+ let last='';
+ for(const entry of $('history').querySelectorAll('.entry')){
+  const raw=byId.get(entry.dataset.historyId),summary=entry.querySelector('summary');
+  if(!raw||!summary)continue;
+  const e=historyFilterRecord(raw),day=historyDay(raw);
+  if(day!==last){
+   const h=document.createElement('h3');h.className='history-day';
+   h.textContent=new Date(day+'T12:00Z').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+   entry.before(h);last=day;
+  }
+  const [kind,path]=historyIcons[historyCategory(raw)],link=links.get(raw.id);
+  const edit=entry.querySelector('[data-edit]'),restore=entry.querySelector('[data-restore-record]');
+  const status=raw.record_removal?'Removed':!edit?'Superseded':raw.supersedes_event_id?'Corrected':'';
+  const original=label(e);
+  let text=original;
+  if(e.type==='chemical_addition')text=text.replace(e.amount+' '+e.unit,doseShortcutLabel(e.amount,e.unit));
+  if(e.type==='chemistry'){
+   for(const [name,value] of [['FC',e.fc_ppm],['pH',e.ph]]){
+    if(Number.isInteger(value))text=text.replace(name+' '+value,name+' '+value.toFixed(1));
+   }
+   if(e.temperature_f!=null)text+=(text?' · ':'')+e.temperature_f+'°F';
+   if(e.acid_demand_drops!=null)text+=' · Acid demand: '+e.acid_demand_drops+' drops';
+  }
+  summary.dataset.title=kind+' — '+original;
+  summary.dataset.timestamp=summary.querySelector('time')?.textContent||raw.timestamp;
+  const meta=[kind,historyClock(raw),status].filter(Boolean).join(' · ');
+  summary.innerHTML='<span class="activity-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg></span>'+
+   '<span class="activity-body"><span class="activity-meta"><time datetime="'+esc(raw.timestamp)+'" hidden>'+esc(day)+'</time>'+esc(meta)+'</span>'+esc(text)+
+   (link?'<span class="activity-link">'+esc(link)+'</span>':'')+'</span><span class="activity-open">'+(edit?'Edit':restore?'Restore':'Details')+' ›</span>';
+ }
 }
 // Additive refill, exposure and dose-response views. Never rewrite source events.
 function refillSettings(){
