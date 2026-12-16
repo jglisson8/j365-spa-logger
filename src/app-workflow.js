@@ -62,7 +62,7 @@ function setupSoakAeration(){
       startSession({...options(null),air_on:jets.value==='air_on'},intended);
     }catch(e){alert(e.message);}
   };
-  $('stopAeration').onclick=()=>finishSession(num($('airOnOverride').value));
+  $('stopAeration').onclick=()=>finishSession(bathers.value==='0'?num($('airOnOverride').value):null);
   const beforeRender=render;render=function(...args){beforeRender(...args);update();};
   window.addEventListener('storage',e=>{if(e.key===KEY)update();});
 

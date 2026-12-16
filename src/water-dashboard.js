@@ -106,12 +106,12 @@ body.app-ui:has(#tab-chemistry:not([hidden]) .dashboard-actions):not(.water-entr
  --water-mint:#88deca;--water-dim:#acc5ce;--water-line:#294350;
  padding-top:max(10px,env(safe-area-inset-top));
 }
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) .brand{margin:0;min-height:46px;gap:9px}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) .brand .logo-mark{width:52px!important;height:44px!important}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) .brand h1{font-size:21px}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) .brand-model{display:none}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]))>.status:not(:has(.is-sign-in)){margin:-46px 0 0 auto;width:fit-content;max-width:34%;min-height:46px}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden])) #spaContext{padding:3px 0 8px;gap:2px 12px;margin-bottom:6px;font-size:12px;line-height:1.5;align-items:center}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) .brand{margin:0;min-height:46px;gap:9px}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) .brand .logo-mark{width:52px!important;height:44px!important}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) .brand h1{font-size:21px}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) .brand-model{display:none}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden]))>.status:not(:has(.is-sign-in)){margin:-46px 0 0 auto;width:fit-content;max-width:34%;min-height:46px}
+body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) #spaContext{padding:3px 0 8px;gap:2px 12px;margin-bottom:6px;font-size:12px;line-height:1.5;align-items:center}
 body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not([open]) summary{min-height:32px;display:flex;align-items:center}
 body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not([open]) summary:after{content:' ›';margin-left:6px}
 .app-ui:not(.water-entry-open) #tab-chemistry:has(.dashboard-actions){padding:0;background:transparent;border:0;box-shadow:none}

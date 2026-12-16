@@ -1,0 +1,154 @@
+// Presets drive the original controls; only the existing submit/start/finish
+// handlers create events. Keep owner entry separate from the guest form.
+function setupSoakEntry(){
+  if(typeof window==='undefined'||!document.querySelector||guestPage())return;
+  const form=$('soakForm'),people=$('bathers'),duration=$('minutes'),picker=$('minutesPicker'),jets=$('jetAirUse');
+  const counts=people.closest('.two'),shower=$('showered').closest('.inline'),extra=$('soakNotes').closest('details');
+  const saveButton=form.querySelector('[type=submit]'),controls=$('aerationControls');
+  const dispatch=el=>el.dispatchEvent(new Event('change',{bubbles:true}));
+  const mode=document.createElement('div');
+  mode.className='soak-buttons soak-mode';
+  mode.innerHTML='<button type="button" data-soak-mode="soak">Soak</button><button type="button" data-soak-mode="aerate">Aeration only</button>';
+  form.prepend(mode);
+  counts.classList.add('soak-counts');
+  const groups=[];
+  function presets(input,name,values){
+    const group=document.createElement('div');
+    group.setAttribute('role','group');group.setAttribute('aria-label',name);
+    group.className='soak-buttons';input.before(group);
+    for(const [value,label] of values){
+      const button=document.createElement('button');button.type='button';
+      button.dataset.choice=value;button.textContent=label;
+      button.onclick=()=>{
+        if(value==='custom'){picker.hidden=false;picker.focus();return;}
+        input.value=value;dispatch(input);
+      };
+      group.append(button);
+    }
+    groups.push({input,group});
+    return group;
+  }
+  presets(people,'Bathers',['1','2','3','4','5','6'].map(n=>[n,n]));
+  const durations=presets(picker,'Minutes',[['10','10'],['15','15'],['20','20'],['30','30'],['custom','Other']]);
+  const air=presets(jets,'Jet and air use',[['air_on','Air open'],['water_only','Air closed'],['mixed','Mixed'],['off','Jets off'],['','Unknown']]);
+  air.classList.add('soak-air');
+  people.hidden=jets.hidden=true;
+  const manual=document.createElement('button');
+  manual.type='button';manual.className='secondary';manual.id='completedJets';
+  manual.textContent='Log a past session';
+  controls.after(manual);
+  const banner=document.createElement('button');
+  banner.type='button';banner.id='runningJets';banner.hidden=true;
+  $('spaContext').after(banner);
+  let lastPeople='1',aerating=false,past=false,running=false;
+  const showMode=next=>{
+    if(next===aerating)return;
+    people.value=next?'0':lastPeople;
+    dispatch(people);
+  };
+  mode.onclick=e=>{const button=e.target.closest('button');if(button)showMode(button.dataset.soakMode==='aerate');};
+  manual.onclick=()=>{past=!past;extra.open=past;sync();};
+  banner.onclick=()=>{setTab('soak');showMode(true);$('stopAeration').scrollIntoView?.({block:'center'});};
+  const values=['minutes','airOnOverride','airMinutes','aerationSeatOverride','soakNotes','temperature'];
+  // Standalone jets must not inherit a one-bather seat override or duration.
+  const drafts=new Map(),clockDrafts=new Map();
+  function setClock(stamp){
+    form.querySelector('.date').value=stamp.slice(0,10);
+    form.querySelector('.time').value=stamp.slice(11,16);
+  }
+  function switchDraft(next){
+    const dirty=appWorkflowState.dateDirty;
+    if(dirty.has(form))clockDrafts.set(aerating,timestamp(form));else clockDrafts.delete(aerating);
+    if(clockDrafts.has(next))dirty.add(form);else dirty.delete(form);
+    setClock(clockDrafts.get(next)??localNow());
+    drafts.set(aerating,values.map(id=>$(id).value));
+    const restored=drafts.get(next)??['15','','','','',$('temperature').value];
+    values.forEach((id,i)=>$(id).value=restored[i]);
+    refreshSoakDurationPicker(duration);
+    aerating=next;past=false;extra.open=false;$('aerationOptions').open=false;
+  }
+  function sync(){
+    const next=people.value==='0';
+    if(next!==aerating)switchDraft(next);
+    if(!next)lastPeople=people.value;
+    const completed=next&&past&&!running;
+    form.classList.toggle('jets-only',next);
+    for(const b of mode.children)b.setAttribute('aria-pressed',String((b.dataset.soakMode==='aerate')===next));
+    for(const {input,group} of groups){
+      const custom=![...group.children].some(b=>b.dataset.choice===input.value);
+      for(const b of group.children){
+        const v=b.dataset.choice;
+        b.hidden=input===jets&&next&&!['air_on','water_only'].includes(v);
+        b.setAttribute('aria-pressed',String(v===input.value||v==='custom'&&custom));
+        if(v==='custom')b.textContent=custom?input.value+' min':'Other';
+      }
+    }
+    counts.hidden=next&&!completed;people.parentElement.hidden=next;
+    durations.hidden=next;picker.hidden=true;duration.hidden=!next;
+    shower.hidden=next;manual.hidden=!next||running;
+    manual.textContent=completed?'Back to live aeration':'Log a past session';
+    $('aerationHint').hidden=!completed;
+    extra.hidden=saveButton.hidden=next&&!completed;
+    saveButton.disabled=next&&!completed;
+    $('startAeration').hidden=!next||running||completed;
+    $('intendedAerationField').hidden=!next||running||completed;
+    air.hidden=next&&running;
+    form.querySelector('label[for="jetAirUse"]').hidden=next&&running;
+    $('aerationOptions').querySelector('summary').textContent=next?'Aeration options':'Seat & air details';
+    extra.querySelector('summary').textContent=next?'End time, temperature & notes':'Time, temperature & notes';
+  }
+  form.addEventListener('change',sync);
+  // A live start must never submit the historical end-time form on Enter.
+  form.addEventListener('keydown',e=>{
+    if(aerating&&!past&&e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault();
+  });
+  const submit=form.onsubmit;
+  form.onsubmit=function(e){
+    const result=submit.call(this,e);
+    conditionUI();
+    sync();return result;
+  };
+  const tab=setTab;
+  setTab=function(name,...args){
+    const result=tab(name,...args);
+    if(name==='soak'){
+      if(!appWorkflowState.dateDirty.has(form))setClock(localNow());
+      window.scrollTo?.({top:0});
+    }
+    banner.hidden=!running||name==='soak';
+    return result;
+  };
+  sharedAerationControls.observe((session,status)=>{
+    const changed=running!==!!session;
+    running=!!session;banner.hidden=!running||!$('tab-soak').hidden;
+    if(running)banner.textContent=status+' · View ›';
+    if(changed){past=false;sync();}
+  });
+  sync();
+  const style=document.createElement('style');
+  style.textContent=`
+  #tab-soak{padding:14px}
+  #soakForm{display:flex;flex-direction:column;gap:6px}
+  #soakForm [hidden]{display:none!important}
+  #soakForm .soak-counts{display:grid;grid-template-columns:1fr;gap:10px}
+  #soakForm label{font-size:14px;margin:0 0 5px}
+  #soakForm .inline label{margin:0}
+  #soakForm .soak-buttons{display:flex;gap:5px}
+  #soakForm .soak-buttons button{flex:1;min-width:0;min-height:44px;margin:0;padding:6px 2px;font-size:15px;background:#102430;border:1px solid #395763;color:#c2d9e1;border-radius:10px}
+  #soakForm .soak-buttons button[aria-pressed=true]{background:#214a46;color:#a6f1df;border-color:#6bceba}
+  #soakForm .soak-mode button[aria-pressed=true],#soakForm #startAeration,#soakForm #stopAeration{background:#7ad5c3;color:#082522;font-weight:700}
+  #soakForm .soak-air{display:grid;grid-template-columns:repeat(3,1fr)}
+  #soakForm .soak-air button{font-size:13px}
+  #soakForm.jets-only .soak-air{grid-template-columns:1fr 1fr}
+  #soakForm .inline{min-height:36px;margin:0}
+  #soakForm .optional{margin:0;padding:0;border:0;background:none}
+  #soakForm summary{font-size:14px;min-height:38px;padding:8px 0}
+  #soakForm #aerationControls{order:1}
+  #soakForm:not(.jets-only) [type=submit]{order:0}
+  #soakForm #completedJets,#soakForm .optional:has(#soakNotes),#soakForm [type=submit]{order:2}
+  #soakForm [type=submit],#soakForm #startAeration,#soakForm #stopAeration{width:100%;min-height:48px;margin:0}
+  #runningJets,#aerationActive{background:#173e43;color:#a0f4e4;border:1px solid #438d87;padding:12px;width:100%;font-variant-numeric:tabular-nums;border-radius:12px}
+  .app-ui .tabs button[data-tab="soak"].active{background:#214940!important;color:#a5f2dc!important}
+  `;
+  document.head.append(style);
+}
