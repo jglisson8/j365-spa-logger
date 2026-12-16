@@ -2,8 +2,8 @@ function forecastPerformance(events,key){const rows=validForecastReviews(events,
 function setupForecastUsability(){
  if(typeof window==='undefined'||!document.querySelector)return;
  const style=document.createElement('style');style.textContent='#expandedChart .forecast-basis{display:none}#expandedChart [data-forecast-retest]{min-height:28px;padding:3px 8px;margin:0;font-size:12px}';document.head.append(style);
- const overview=chartOverview;chartOverview=function(p,key,plotted,now=Date.now()){
-  const html=overview(p,key,plotted,now);if(!['fc_ppm','ph','ta_ppm'].includes(key))return html;
+ const overview=chartOverview;chartOverview=function(p,key,plotted,now=Date.now(),compact=false){
+  const html=overview(p,key,plotted,now,compact);if(!['fc_ppm','ph','ta_ppm'].includes(key))return html;
   if(p?.blocked||!Number.isFinite(p?.current))return html+'<button type="button" class="secondary" data-forecast-retest="'+key+'">Log a '+({fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key])+' test</button>';
   const anchor=p.t??p.points?.[0]?.t,sample=Number.isFinite(anchor)?SpaTime.format(anchor,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):null,doses=p.points?.filter(point=>point.event_id).length||0;
   return html+(sample?'<p class="help forecast-basis">From '+esc(sample)+(doses?' + logged activity':'')+'</p>':'');

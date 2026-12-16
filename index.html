@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.88.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.89.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -1281,19 +1281,20 @@ function forecastSummary(projection){
  return (Date.now()>projection.horizon?'Extrapolated FC now (low confidence): ≈':'FC now: ≈')+projection.current.toFixed(1)+' ppm · '+(remaining<=0?'Below threshold (≈) — test now.':projection.cross<=projection.horizon?'Lower threshold in ≈'+(remaining<1?(remaining*24).toFixed(1)+' hours':remaining.toFixed(1)+' days')+'.':'Lower threshold in ≈'+(remaining<1?(remaining*24).toFixed(1)+' hours':remaining.toFixed(1)+' days')+' — extrapolated, low confidence.')+(projection.delayed?.ready?' · learned delayed soak demand ('+projection.delayed.soaks+' soaks)':'')+(projection.soakBased?' · provisional soak demand ('+projection.soakFit.pairs+' calibration intervals)':'')+' Assumes no soaks or further additions; test to confirm.'+(projection.status.includes('Balancing adjustment logged')?' Balancing adjustment since the sample; decay estimate is provisional.':'');
 }
 // Presentation only: do not change forecasting, saved observations or calibration.
-function chartThresholdSummary(p,key,now=Date.now()){
+function chartThresholdSummary(p,key,now=Date.now(),onCross){
  if(p?.tablet_context)return 'Threshold timing unavailable';
  if(!Number.isFinite(p?.current))return '';
  if(p.soak_scenarios)return 'Threshold time depends on the air setting';
  const b=chartBounds(key),side=v=>v<b.lower?'lower':v>b.upper?'upper':null,currentSide=side(p.current);
  if(currentSide)return 'Currently '+(currentSide==='lower'?'below lower':'above upper')+' target';
  const time=t=>{const hours=(t-now)/3600000;return hours<24?Math.max(.1,hours).toFixed(1)+' h':(hours/24).toFixed(1)+' days'};
+ if(key==='fc_ppm'&&Number.isFinite(p.cross)&&p.cross>now)onCross?.('lower',p.cross,p.cross>p.horizon);
  if(key==='fc_ppm')return Number.isFinite(p.cross)?(p.cross<=now?'Lower target reached':'Lower target in ≈'+time(p.cross)+(p.cross>p.horizon?' (extrapolated)':'')):'No crossing within forecast';
  if(key==='ta_ppm'&&!(p.points?.at(-1)?.rate))return 'No drift-based crossing projected';
  const end=Math.min(p.horizon??now,now+14*86400000);let previous=now;
  for(let t=Math.min(now+3600000,end);t>previous;t=Math.min(t+3600000,end)){
   const v=chartProjectionValue(p,t);if(!Number.isFinite(v))break;const crossed=side(v);
-  if(crossed){let lo=previous,hi=t;for(let j=0;j<24;j++){const mid=(lo+hi)/2,value=chartProjectionValue(p,mid);if(!Number.isFinite(value)||side(value))hi=mid;else lo=mid}return (crossed==='lower'?'Lower':'Upper')+' target in ≈'+time(hi)+(hi>(p.supported_until??Infinity)?' (extrapolated)':'')}previous=t;
+  if(crossed){let lo=previous,hi=t;for(let j=0;j<24;j++){const mid=(lo+hi)/2,value=chartProjectionValue(p,mid);if(!Number.isFinite(value)||side(value))hi=mid;else lo=mid}onCross?.(crossed,hi,hi>(p.supported_until??Infinity));return (crossed==='lower'?'Lower':'Upper')+' target in ≈'+time(hi)+(hi>(p.supported_until??Infinity)?' (extrapolated)':'')}previous=t;
  }
  return 'No crossing within forecast';
 }
@@ -1319,7 +1320,7 @@ function forecastMeasurementAge(p,now){
 }
 function phLastMeasuredText(limit){return Number.isFinite(limit.last_measured)?limit.last_measured.toFixed(1):limit.last_measured_bound?'8+':'unknown';}
 function phModelLimitText(limit){return '≈'+limit.value+'+ · model limit · Last measured: '+phLastMeasuredText(limit);}
-function chartOverview(p,key,plotted,now=Date.now()){
+function chartOverview(p,key,plotted,now=Date.now(),compact=false){
  const units=key==='ph'?'':' ppm',b=chartBounds(key),latest=plotted.at(-1),estimated=Number.isFinite(p?.current),conditional=!!p?.partialAcid?.scenario||!!p?.workingBound;
  const range=estimated&&p.soak_scenarios?phSoakRange(p,now):null;
  const limit=key==='ph'?p?.ph_model_limit:null;
@@ -1334,7 +1335,7 @@ function chartOverview(p,key,plotted,now=Date.now()){
  if(estimated&&range)warnings.push(range[0]===range[1]?'Soak air setting wasn’t logged; the model could not distinguish its effect.':p.status);
  if(estimated&&(now>(p.supported_until??Infinity)||now>(p.horizon??Infinity)))warnings.push('Older-sample extrapolation—low confidence.');
  const age=forecastMeasurementAge(p,now);
- return '<p class="chart-summary">'+esc(value)+'</p><p class="help chart-targets">Alerts '+b.lower+'–'+b.upper+units+(limit?'':estimated?' · '+esc(chartThresholdSummary(p,key,now)):' · '+(key==='ch_ppm'?'Sample history only':'No current estimate'))+(age?' · '+esc(age):'')+'</p>'+(warnings.length?'<p class="help chart-warning" role="status">'+esc(warnings.join(' '))+'</p>':'');
+ return '<p class="chart-summary">'+esc(value)+'</p><p class="help chart-targets">Alerts '+b.lower+'–'+b.upper+units+(limit?'':estimated?' · '+esc(compact?readableThreshold(p,key,now,true).text:chartThresholdSummary(p,key,now)):' · '+(key==='ch_ppm'?'Sample history only':'No current estimate'))+(age?' · '+esc(age):'')+'</p>'+(warnings.length?'<p class="help chart-warning" role="status">'+esc(warnings.join(' '))+'</p>':'');
 }
 function chartModelDetails(p,key,count){
  const explanation='Calculated between points uses both endpoint samples; it is retrospective, not a forecast or measurement. Post-dose measured marks the first timed sample after a relevant dose; other activity may also affect it.';
@@ -1385,7 +1386,7 @@ function renderCharts(events,options={}){
  const axisSvg=chartUiTimeAxis(start,end,geometry);
  const pointSvg=plotted.filter(p=>!p.e.chart_context_only).map(p=>{if(isStripParameter(p.e,key))return '<rect'+detail(p.e,'Strip ≈ · ')+' data-sample-kind="strip" x="'+(x(p.e)-4)+'" y="'+(y(p.v)-4)+'" width="8" height="8" fill="#ffbb66"><title>'+esc('Strip working value, not an exact sample · '+title(p.e))+'</title></rect>';const prefix=p.postDose?'Post-dose measured · ':'Sample · ',tip='<title>'+esc(prefix+title(p.e))+'</title>',eight=key==='ph'&&p.bounded&&(p.e.ph_bounds.value>=8||p.e.ph_bounds.minimum>=8);if(eight)return '<path'+detail(p.e,'8+ · ')+' data-sample-kind="8plus" d="M '+x(p.e)+' '+(y(p.v)-6)+' l -6 10 h 12 z" fill="#ffcc80">'+tip+'</path>';if(p.postDose)return '<path'+detail(p.e,prefix)+' data-sample-kind="post-dose-measured" d="M '+x(p.e)+' '+(y(p.v)-6)+' l 6 6 l -6 6 l -6 -6 z" fill="#77c9ff">'+tip+'</path>';return '<circle'+detail(p.e,prefix)+' data-sample-kind="sample" cx="'+x(p.e)+'" cy="'+y(p.v)+'" r="5" fill="#65e5bc" stroke="#65e5bc" stroke-width="2">'+tip+'</circle>'}).join('');
  const estimateSvg=history.doseEstimates.map(p=>'<path'+detail(p.dose,'Post-dose '+(p.scenario?'conditional scenario ≈':'≈')+p.v.toFixed(2)+(key==='ph'?'':' ppm')+' · ')+' data-post-dose-estimate="'+esc(p.dose.id)+'" d="M '+at(p.t)+' '+(y(p.v)-5)+' l 5 5 l -5 5 l -5 -5 z" fill="#101c23" stroke="#ffbb66" stroke-width="2"><title>Post-dose '+(p.scenario?'conditional scenario ≈':'≈')+p.v.toFixed(2)+'; not measured</title></path>').join('');
- return '<section class="trend-card"><h3>'+name+'</h3>'+chartOverview(projection,key,plotted,asOf)+(asOf<Date.now()-1000?'<p class="help">Forecast as of '+esc(SpaTime.format(asOf))+'</p>':'')+(earlierPh?'<p class="help">No pH samples for this fill yet. Earlier samples are shown for context.</p>':'')+(prior?'<p class="help">Earlier supported projection (not current) ≈'+prior.last_supported_value.toFixed(2)+'</p>':'')+'<button type="button" class="secondary" data-expand-chart="'+key+'">Expand chart</button><p data-chart-readout="'+inspectionId+'" class="chart-readout" aria-live="polite">Drag to inspect values.</p><svg data-chart-inspect="'+inspectionId+'" viewBox="0 0 550 '+geometry.height+'" role="group" aria-label="'+name+' chart" style="width:100%;touch-action:pan-y">'+chartUiGrid(scale,geometry,y)+'<defs><clipPath id="'+inspectionId+'-clip"><rect x="50" y="'+geometry.top+'" width="470" height="'+(geometry.bottom-geometry.top)+'"/></clipPath></defs>'+axisSvg+'<g clip-path="url(#'+inspectionId+'-clip)">'+chartBoundsSvg(key,x,y)+(prior?'<g data-last-supported-ph="true" opacity=".55">'+projectionSvg(prior,x,y,Math.min(prior.horizon,end)).replaceAll('data-chart-trend="balance"','data-chart-trend="last-supported"')+'</g>':'') +historicalForecastBandSvg(projection,start,end,x,y)+(projection?.kind==='balance'||projection?.model?projectionSvg(projection,x,y,end):'')+segments+estimateSvg+pointSvg+'</g>'+markerSvg+'</svg>'+chartUiEdgeLimits(key,scale)+chartKey(key,projection)+chartModelDetails(projection,key,points.length)+'</section>';
+ return '<section class="trend-card"><h3>'+name+'</h3>'+chartOverview(projection,key,plotted,asOf,!options.target||options.target==='trendCharts')+(asOf<Date.now()-1000?'<p class="help">Forecast as of '+esc(SpaTime.format(asOf))+'</p>':'')+(earlierPh?'<p class="help">No pH samples for this fill yet. Earlier samples are shown for context.</p>':'')+(prior?'<p class="help">Earlier supported projection (not current) ≈'+prior.last_supported_value.toFixed(2)+'</p>':'')+'<button type="button" class="secondary" data-expand-chart="'+key+'">Expand chart</button><p data-chart-readout="'+inspectionId+'" class="chart-readout" aria-live="polite">Drag to inspect values.</p><svg data-chart-inspect="'+inspectionId+'" viewBox="0 0 550 '+geometry.height+'" role="group" aria-label="'+name+' chart" style="width:100%;touch-action:pan-y">'+chartUiGrid(scale,geometry,y)+'<defs><clipPath id="'+inspectionId+'-clip"><rect x="50" y="'+geometry.top+'" width="470" height="'+(geometry.bottom-geometry.top)+'"/></clipPath></defs>'+axisSvg+'<g clip-path="url(#'+inspectionId+'-clip)">'+chartBoundsSvg(key,x,y)+(prior?'<g data-last-supported-ph="true" opacity=".55">'+projectionSvg(prior,x,y,Math.min(prior.horizon,end)).replaceAll('data-chart-trend="balance"','data-chart-trend="last-supported"')+'</g>':'') +historicalForecastBandSvg(projection,start,end,x,y)+(projection?.kind==='balance'||projection?.model?projectionSvg(projection,x,y,end):'')+segments+estimateSvg+pointSvg+'</g>'+markerSvg+'</svg>'+chartUiEdgeLimits(key,scale)+chartKey(key,projection)+chartModelDetails(projection,key,points.length)+'</section>';
  }).join('');
  decorateAppCharts(options.target||'trendCharts');
 }
@@ -3281,7 +3282,14 @@ function setupQuickCareUi(){
   const renderBefore=render;render=function(...args){const result=renderBefore(...args);refresh();return result;};
   // An app left open must not keep yesterday's "right now" values/ages.
   // Update this panel only; never rebuild the form or interrupt a focused action.
-  const refreshNow=()=>{if(guestPage()||document.visibilityState!=='visible'||$('tab-chemistry').hidden||chartViewer.open||$('nextActions').contains(document.activeElement))return;uiPerformanceScope(renderActionGuidance)();};
+  const refreshNow=()=>{
+    const active=document.activeElement,chart=active?.dataset?.outlookChart;
+    if(guestPage()||document.visibilityState!=='visible'||$('tab-chemistry').hidden||chartViewer.open||(!chart&&$('nextActions').contains(active)))return;
+    uiPerformanceScope(renderActionGuidance)();
+    // Closing an Outlook chart restores focus to its button. Keep it there
+    // without freezing the dashboard clock or scrolling on each refresh.
+    if(chart)$('waterOutlook')?.querySelector('[data-outlook-chart="'+chart+'"]')?.focus({preventScroll:true});
+  };
   window.setInterval(refreshNow,60000);window.addEventListener('focus',refreshNow);document.addEventListener('visibilitychange',refreshNow);
   const style=document.createElement('style');style.textContent='.app-ui #nextActions>.current-estimates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:14px}.app-ui .right-now-tile{display:flex;flex-direction:column;justify-content:flex-start;text-align:left;gap:5px;width:100%;margin:0;padding:10px 8px;min-height:76px;background:#142d37;border:1px solid #355c63;border-radius:10px}.app-ui .right-now-tile .estimate-value{white-space:normal;font-size:14px;font-weight:650;overflow-wrap:anywhere}.sample-age{font-size:10px;color:#acc5ce;line-height:1.35}.right-now-tile:focus-visible{outline:2px solid #79d6c2;outline-offset:2px}.recent-dose-amounts{margin:10px 0}.recent-dose-amounts .help{font-size:11px;margin:0 0 5px}.dose-shortcut-buttons{display:flex;gap:7px;flex-wrap:wrap}.dose-shortcut-buttons button{width:auto;margin:0;min-height:44px;padding:8px 12px}';document.head.append(style);
   renderActionGuidance();refresh();
@@ -3375,6 +3383,26 @@ function dashboardTimes(now){
   ...(tonight<=now?[['Tomorrow',SpaTime.parse(tomorrow+'T20:00')]]:[])
  ];
 }
+// Use the crossing instant, never a rounded duration parsed from chart text.
+function forecastClock(at,now){
+ if(at-now<15*60000)return 'within 15 min';
+ const day=SpaTime.day(at),today=SpaTime.day(now);
+ const tomorrow=SpaTime.day(SpaTime.parse(today+'T12:00')+86400000);
+ const label=day===today?'today':day===tomorrow?'tomorrow':SpaTime.format(at,{month:'short',day:'numeric'});
+ const rounded=Math.round(at/1800000)*1800000;
+ if(SpaTime.day(rounded)!==day)return label+' near midnight';
+ const clock=SpaTime.format(rounded,{hour:'numeric',minute:'2-digit',hour12:true}).replace(':00','');
+ return label+' around '+clock;
+}
+function readableThreshold(p,key,now,compact=false){
+ let crossing;
+ const detail=chartThresholdSummary(p,key,now,(side,at,extended)=>{crossing={side,at,extended};});
+ if(!crossing)return {text:compact||detail==='Lower target reached'?detail:'',detail};
+ const {side,at,extended}=crossing;
+ if(at>=(p.forecast_stop??Infinity))return {text:compact?'Timing unavailable':'',detail:''};
+ const text='Expected '+(side==='lower'?'below':'above')+' target '+forecastClock(at,now);
+ return {text:text+(extended?(compact?' (extrapolated)':'*'):''),detail,extended};
+}
 function dashboardForecast(p,key,fact,times,now){
  const empty={cells:['—','—'],direction:'',timing:''};
  if(!fact?.id||fact.guidance_hold||fact.ph_model_limit||!Number.isFinite(p?.current)||p.blocked||p.ph_model_limit)return empty;
@@ -3393,10 +3421,10 @@ function dashboardForecast(p,key,fact,times,now){
  });
  const first=values.find(Boolean);
  const change=first?Number(format(first.v))-Number(format(p.current)):0;
- const timing=chartThresholdSummary(p,key,now);
- return {cells:values.map(v=>v?.text??'—'),extended:values.some(v=>v?.extended),
+ const timing=readableThreshold(p,key,now);
+ return {cells:values.map(v=>v?.text??'—'),extended:timing.extended||values.some(v=>v?.extended),
   direction:!first||first.range||conditional?'':change>0?'↗':change<0?'↘':'→',
-  timing:/target in ≈|target reached/i.test(timing)?timing:'',
+  timing:timing.text,detail:timing.detail,
   note:!first?'':p.tablet_context?.active?(key==='fc_ppm'?'Tablet release excluded':'Tablet acidity excluded'):conditional?'Conditional':p.historical_prior?'Historical rate':''};
 }
 function dashboardTestLabel(e){
@@ -3442,14 +3470,19 @@ function renderWaterDashboard(panel,context,actions,projections){
   if(result.extended)extended=true;
   if(result.cells.some(v=>v!=='—'))hasValues=true;
   const timing=[result.timing,result.note].filter(Boolean).join(' · ');
-  rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+name+'</th>'+result.cells.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>');
-  if(timing)rows.push('<tr class="outlook-timing"><td colspan="3">'+name+' · '+esc(timing)+'</td></tr>');
+  const link='<button type="button" data-outlook-chart="'+key+'" aria-label="Open '+name+' trend">'+name+' ›</button>';
+  rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+link+'</th>'+result.cells.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>');
+  if(timing)rows.push('<tr class="outlook-timing"><td colspan="3" title="'+esc(result.detail||'')+'">'+esc(timing)+'</td></tr>');
   rows.push('</tbody>');
  }
  const header=times.map(([day,t])=>'<th scope="col">'+day+'<br>'+SpaTime.format(t,{hour:'numeric'})+' MT</th>').join('');
  const outlook=document.createElement('section');outlook.id='waterOutlook';
  outlook.innerHTML='<table aria-label="Forecast in Mountain Time"><thead><tr><th scope="col">Outlook</th>'+header+'</tr></thead>'+rows.join('')+'</table>'+(extended?'<small>* Extrapolated</small>':'');
  if(hasValues){
+  outlook.onclick=e=>{
+   const row=e.target.closest('[data-outlook]');
+   if(row)openExpandedChart(row.dataset.outlook);
+  };
   // Keep urgent decisions ahead of the forecast without hiding any alerts.
   const last=[...panel.querySelectorAll(':scope > .action-card')].at(-1);
   (last||actions).after(outlook);
@@ -3497,7 +3530,9 @@ body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not
 #waterOutlook th:first-child{width:24%;text-align:left}
 #waterOutlook thead th:not(:first-child),#waterOutlook small{font-size:11px;font-weight:500;color:var(--water-dim)}
 #waterOutlook tbody th{font-size:13px;color:var(--water-dim)}
-#waterOutlook .outlook-timing td{font-size:12px;color:var(--water-mint);text-align:left;padding:0 0 5px}
+#waterOutlook tbody{cursor:pointer}
+#waterOutlook [data-outlook-chart]{color:var(--water-mint);text-align:left;min-height:40px;padding:0;margin:0;background:none;border:none;font-size:14px}
+#waterOutlook .outlook-timing td{font-size:13px;color:var(--water-dim);text-align:left;padding:0 0 8px}
 #waterOutlook tbody+tbody{border-top:1px solid var(--water-line)}
 #nextActions:has(.dashboard-actions) .next-steps-heading{margin:18px 0 8px}
 #nextActions:has(.dashboard-actions) .action-alerts{font-size:13px;margin:6px 0;padding:0;list-style:none;color:#ffd092}
@@ -4260,7 +4295,7 @@ function installStripModels(){
   const broaden=fn=>(p,events,now=Date.now())=>{const u=fn(p,events,now),range=stripProjectionRange(p,now);if(!u||!range)return u;if(u.current_band)u.current_band=[Math.min(u.current_band[0],range[0]),Math.max(u.current_band[1],range[1])];u.strip_range=range;u.calibrated=false;u.label=(u.label||'Provisional range')+' · includes strip range';if(p.key==null){const crosses=p.strip_scenarios.map(s=>s.cross);u.lower=Math.min(u.lower,...crosses);u.upper=Math.max(u.upper,...crosses);}else if(p.strip_anchor){u.earliest=null;u.latest=null;u.basis=(u.basis||'')+'; strip-based threshold time not calibrated';}return u;};
   fcUncertainty=broaden(fcUncertainty);phUncertainty=broaden(phUncertainty);taUncertainty=broaden(taUncertainty);
   const inspect=inspectChartValue;inspectChartValue=function(meta,t){const r=inspect(meta,t),sample=meta.plotted.find(p=>chartTime(p.e)===r.time&&isStripParameter(p.e,meta.key));if(sample){const b=stripReading(sample.e,meta.key);r.text=sample.e.timestamp+' · Strip ≈'+(b?b.minimum+'–'+(b.maximum??'above scale'):'unverified')+(meta.key==='ph'?'':' ppm')+' · not an exact sample';r.strip=true;}else if(meta.projection?.strip_anchor&&t>=meta.projection.t){const b=stripProjectionRange(meta.projection,t);r.working_range=b;r.strip_forecast=true;r.text+=(b?' · Strip-based working range '+b.map(v=>v.toFixed(meta.key==='ph'?2:1)).join('–'):' · Strip-based; confirm by testing');}return r;};
-  const overview=chartOverview;chartOverview=function(p,key,plotted,now=Date.now()){let html=overview(p,key,plotted,now);if(plotted.length&&isStripParameter(plotted.at(-1).e,key))html=html.replace('Latest sample:','Latest strip ≈:');if(p?.strip_anchor){const range=stripProjectionRange(p,now);html+='<p class="help chart-warning">'+(range?'Strip-based working range ≈'+range.map(v=>v.toFixed(key==='ph'?2:1)).join('–')+(key==='ph'?'':' ppm')+'; lower-precision anchor.':'Strip-based observation; numeric forecast unavailable.')+'</p>';}return html;};
+  const overview=chartOverview;chartOverview=function(p,key,plotted,now=Date.now(),compact=false){let html=overview(p,key,plotted,now,compact);if(plotted.length&&isStripParameter(plotted.at(-1).e,key))html=html.replace('Latest sample:','Latest strip ≈:');if(p?.strip_anchor){const range=stripProjectionRange(p,now);html+='<p class="help chart-warning">'+(range?'Strip-based working range ≈'+range.map(v=>v.toFixed(key==='ph'?2:1)).join('–')+(key==='ph'?'':' ppm')+'; lower-precision anchor.':'Strip-based observation; numeric forecast unavailable.')+'</p>';}return html;};
   const context=actionContext;actionContext=function(events,now=Date.now()){const c=context(events,now);for(const key of Object.keys(STRIP_PROFILE.blocks)){const f=c.facts[key],sample=events.find(e=>e.id===f?.id);if(f?.guidance_hold||!isStripParameter(sample,key))continue;const r=stripReading(sample,key),p=key==='fc_ppm'?fcProjection(events,now):balanceProjection(events,key,now),range=stripProjectionRange(p,now);c.facts[key]={...f,kind:range?'estimate':'unknown',value:range?p.current:null,lo:range?.[0]??r?.minimum,hi:range?.[1]??r?.maximum??Infinity};if(key==='ta_ppm')c.acidTaAfter=null;}return c;};
 }
 installStripModels();
@@ -4872,8 +4907,8 @@ function forecastPerformance(events,key){const rows=validForecastReviews(events,
 function setupForecastUsability(){
  if(typeof window==='undefined'||!document.querySelector)return;
  const style=document.createElement('style');style.textContent='#expandedChart .forecast-basis{display:none}#expandedChart [data-forecast-retest]{min-height:28px;padding:3px 8px;margin:0;font-size:12px}';document.head.append(style);
- const overview=chartOverview;chartOverview=function(p,key,plotted,now=Date.now()){
-  const html=overview(p,key,plotted,now);if(!['fc_ppm','ph','ta_ppm'].includes(key))return html;
+ const overview=chartOverview;chartOverview=function(p,key,plotted,now=Date.now(),compact=false){
+  const html=overview(p,key,plotted,now,compact);if(!['fc_ppm','ph','ta_ppm'].includes(key))return html;
   if(p?.blocked||!Number.isFinite(p?.current))return html+'<button type="button" class="secondary" data-forecast-retest="'+key+'">Log a '+({fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key])+' test</button>';
   const anchor=p.t??p.points?.[0]?.t,sample=Number.isFinite(anchor)?SpaTime.format(anchor,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):null,doses=p.points?.filter(point=>point.event_id).length||0;
   return html+(sample?'<p class="help forecast-basis">From '+esc(sample)+(doses?' + logged activity':'')+'</p>':'');

@@ -8,6 +8,26 @@ function dashboardTimes(now){
   ...(tonight<=now?[['Tomorrow',SpaTime.parse(tomorrow+'T20:00')]]:[])
  ];
 }
+// Use the crossing instant, never a rounded duration parsed from chart text.
+function forecastClock(at,now){
+ if(at-now<15*60000)return 'within 15 min';
+ const day=SpaTime.day(at),today=SpaTime.day(now);
+ const tomorrow=SpaTime.day(SpaTime.parse(today+'T12:00')+86400000);
+ const label=day===today?'today':day===tomorrow?'tomorrow':SpaTime.format(at,{month:'short',day:'numeric'});
+ const rounded=Math.round(at/1800000)*1800000;
+ if(SpaTime.day(rounded)!==day)return label+' near midnight';
+ const clock=SpaTime.format(rounded,{hour:'numeric',minute:'2-digit',hour12:true}).replace(':00','');
+ return label+' around '+clock;
+}
+function readableThreshold(p,key,now,compact=false){
+ let crossing;
+ const detail=chartThresholdSummary(p,key,now,(side,at,extended)=>{crossing={side,at,extended};});
+ if(!crossing)return {text:compact||detail==='Lower target reached'?detail:'',detail};
+ const {side,at,extended}=crossing;
+ if(at>=(p.forecast_stop??Infinity))return {text:compact?'Timing unavailable':'',detail:''};
+ const text='Expected '+(side==='lower'?'below':'above')+' target '+forecastClock(at,now);
+ return {text:text+(extended?(compact?' (extrapolated)':'*'):''),detail,extended};
+}
 function dashboardForecast(p,key,fact,times,now){
  const empty={cells:['—','—'],direction:'',timing:''};
  if(!fact?.id||fact.guidance_hold||fact.ph_model_limit||!Number.isFinite(p?.current)||p.blocked||p.ph_model_limit)return empty;
@@ -26,10 +46,10 @@ function dashboardForecast(p,key,fact,times,now){
  });
  const first=values.find(Boolean);
  const change=first?Number(format(first.v))-Number(format(p.current)):0;
- const timing=chartThresholdSummary(p,key,now);
- return {cells:values.map(v=>v?.text??'—'),extended:values.some(v=>v?.extended),
+ const timing=readableThreshold(p,key,now);
+ return {cells:values.map(v=>v?.text??'—'),extended:timing.extended||values.some(v=>v?.extended),
   direction:!first||first.range||conditional?'':change>0?'↗':change<0?'↘':'→',
-  timing:/target in ≈|target reached/i.test(timing)?timing:'',
+  timing:timing.text,detail:timing.detail,
   note:!first?'':p.tablet_context?.active?(key==='fc_ppm'?'Tablet release excluded':'Tablet acidity excluded'):conditional?'Conditional':p.historical_prior?'Historical rate':''};
 }
 function dashboardTestLabel(e){
@@ -75,14 +95,19 @@ function renderWaterDashboard(panel,context,actions,projections){
   if(result.extended)extended=true;
   if(result.cells.some(v=>v!=='—'))hasValues=true;
   const timing=[result.timing,result.note].filter(Boolean).join(' · ');
-  rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+name+'</th>'+result.cells.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>');
-  if(timing)rows.push('<tr class="outlook-timing"><td colspan="3">'+name+' · '+esc(timing)+'</td></tr>');
+  const link='<button type="button" data-outlook-chart="'+key+'" aria-label="Open '+name+' trend">'+name+' ›</button>';
+  rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+link+'</th>'+result.cells.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>');
+  if(timing)rows.push('<tr class="outlook-timing"><td colspan="3" title="'+esc(result.detail||'')+'">'+esc(timing)+'</td></tr>');
   rows.push('</tbody>');
  }
  const header=times.map(([day,t])=>'<th scope="col">'+day+'<br>'+SpaTime.format(t,{hour:'numeric'})+' MT</th>').join('');
  const outlook=document.createElement('section');outlook.id='waterOutlook';
  outlook.innerHTML='<table aria-label="Forecast in Mountain Time"><thead><tr><th scope="col">Outlook</th>'+header+'</tr></thead>'+rows.join('')+'</table>'+(extended?'<small>* Extrapolated</small>':'');
  if(hasValues){
+  outlook.onclick=e=>{
+   const row=e.target.closest('[data-outlook]');
+   if(row)openExpandedChart(row.dataset.outlook);
+  };
   // Keep urgent decisions ahead of the forecast without hiding any alerts.
   const last=[...panel.querySelectorAll(':scope > .action-card')].at(-1);
   (last||actions).after(outlook);
@@ -130,7 +155,9 @@ body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not
 #waterOutlook th:first-child{width:24%;text-align:left}
 #waterOutlook thead th:not(:first-child),#waterOutlook small{font-size:11px;font-weight:500;color:var(--water-dim)}
 #waterOutlook tbody th{font-size:13px;color:var(--water-dim)}
-#waterOutlook .outlook-timing td{font-size:12px;color:var(--water-mint);text-align:left;padding:0 0 5px}
+#waterOutlook tbody{cursor:pointer}
+#waterOutlook [data-outlook-chart]{color:var(--water-mint);text-align:left;min-height:40px;padding:0;margin:0;background:none;border:none;font-size:14px}
+#waterOutlook .outlook-timing td{font-size:13px;color:var(--water-dim);text-align:left;padding:0 0 8px}
 #waterOutlook tbody+tbody{border-top:1px solid var(--water-line)}
 #nextActions:has(.dashboard-actions) .next-steps-heading{margin:18px 0 8px}
 #nextActions:has(.dashboard-actions) .action-alerts{font-size:13px;margin:6px 0;padding:0;list-style:none;color:#ffd092}

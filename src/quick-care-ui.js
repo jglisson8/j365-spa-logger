@@ -115,7 +115,14 @@ function setupQuickCareUi(){
   const renderBefore=render;render=function(...args){const result=renderBefore(...args);refresh();return result;};
   // An app left open must not keep yesterday's "right now" values/ages.
   // Update this panel only; never rebuild the form or interrupt a focused action.
-  const refreshNow=()=>{if(guestPage()||document.visibilityState!=='visible'||$('tab-chemistry').hidden||chartViewer.open||$('nextActions').contains(document.activeElement))return;uiPerformanceScope(renderActionGuidance)();};
+  const refreshNow=()=>{
+    const active=document.activeElement,chart=active?.dataset?.outlookChart;
+    if(guestPage()||document.visibilityState!=='visible'||$('tab-chemistry').hidden||chartViewer.open||(!chart&&$('nextActions').contains(active)))return;
+    uiPerformanceScope(renderActionGuidance)();
+    // Closing an Outlook chart restores focus to its button. Keep it there
+    // without freezing the dashboard clock or scrolling on each refresh.
+    if(chart)$('waterOutlook')?.querySelector('[data-outlook-chart="'+chart+'"]')?.focus({preventScroll:true});
+  };
   window.setInterval(refreshNow,60000);window.addEventListener('focus',refreshNow);document.addEventListener('visibilitychange',refreshNow);
   const style=document.createElement('style');style.textContent='.app-ui #nextActions>.current-estimates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:14px}.app-ui .right-now-tile{display:flex;flex-direction:column;justify-content:flex-start;text-align:left;gap:5px;width:100%;margin:0;padding:10px 8px;min-height:76px;background:#142d37;border:1px solid #355c63;border-radius:10px}.app-ui .right-now-tile .estimate-value{white-space:normal;font-size:14px;font-weight:650;overflow-wrap:anywhere}.sample-age{font-size:10px;color:#acc5ce;line-height:1.35}.right-now-tile:focus-visible{outline:2px solid #79d6c2;outline-offset:2px}.recent-dose-amounts{margin:10px 0}.recent-dose-amounts .help{font-size:11px;margin:0 0 5px}.dose-shortcut-buttons{display:flex;gap:7px;flex-wrap:wrap}.dose-shortcut-buttons button{width:auto;margin:0;min-height:44px;padding:8px 12px}';document.head.append(style);
   renderActionGuidance();refresh();

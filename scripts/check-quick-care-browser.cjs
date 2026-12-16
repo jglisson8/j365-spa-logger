@@ -16,6 +16,13 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.match(await page.locator('[data-current-parameter="ph"] .sample-age').textContent(),/15 min ago/);
    assert.match(await page.locator('#nextActions').textContent(),/enjoy the tub/i);
    assert.equal(await page.locator('#waterOutlook').count(),1,'Water dashboard shows the upcoming outlook');
+   assert.doesNotMatch(await page.locator('#waterOutlook').innerText(),/target in ≈/i);
+   assert.equal(await page.locator('[data-outlook-chart]').count(),3);
+   await page.locator('[data-outlook-chart="fc_ppm"]').tap();
+   assert.ok(await page.locator('#chartViewer').isVisible());
+   assert.match(await page.locator('#expandedChart .chart-targets').textContent(),/Lower target in ≈/);
+   await page.locator('#closeChart').tap();
+   await page.waitForFunction(()=>!history.state?.spaDialog);
    assert.equal(await page.locator('#recentWaterActivity time').count(),2);
    assert.doesNotMatch(await page.locator('#recentWaterActivity').textContent(),/\.\d{5,}/);
    assert.deepEqual(await page.evaluate(()=>dashboardTimes(SpaTime.parse('2026-10-31T20:00')).map(([,at])=>SpaTime.input(at))),['2026-11-01T08:00','2026-11-01T20:00']);
@@ -31,9 +38,17 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
      return [chartThresholdSummary(p,key),chartProjectionValue(p,SpaTime.parse('2026-11-10T20:00'))];
     },key);
     const row=page.locator('[data-outlook="'+key+'"]');
-    if(expected[0].includes('target in'))assert.ok((await row.textContent()).includes(expected[0]));
+    if(expected[0].includes('target in')){
+     assert.equal(await row.locator('.outlook-timing td').getAttribute('title'),expected[0]);
+     const timing=(await row.innerText()).replace(/\s+/g,' ');
+     assert.match(timing,key==='fc_ppm'?/Expected below target tomorrow around 1 PM\*/:/Expected above target tomorrow around 12 PM/);
+    }
     assert.ok((await row.textContent()).includes('≈'+expected[1].toFixed(key==='ta_ppm'?0:key==='ph'?2:1)));
    }
+   assert.deepEqual(await page.evaluate(()=>{
+    const now=SpaTime.parse('2026-03-07T19:00');
+    return ['2026-03-07T19:08','2026-03-07T23:57','2026-03-08T09:02','2026-03-09T12:31'].map(s=>forecastClock(SpaTime.parse(s),now).replace(/\s+/g,' '));
+   }),['within 15 min','today near midnight','tomorrow around 9 AM','Mar 9 around 12:30 PM']);
    for(const width of [360,393]){
     await page.setViewportSize({width,height:740});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
@@ -45,6 +60,12 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    await page.setViewportSize({width:393,height:852});
    await page.clock.runFor(60000);assert.match(await page.locator('[data-current-parameter="ph"] .sample-age').textContent(),/16 min ago/,'Visible current values and test ages refresh without a manual reload');
    await page.locator('#nextActions').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-quick-care-values.png')});
+   await page.locator('[data-tab="trends"]').tap();
+   await page.waitForFunction(()=>document.querySelector('#trendCharts .chart-targets'));
+   const compact=(await page.locator('#trendCharts .chart-targets').allTextContents()).join(' ').replace(/\s+/g,' ');
+   assert.match(compact,/Expected below target tomorrow around 1 PM \(extrapolated\)/);
+   assert.match(compact,/Expected above target tomorrow around 12 PM/);
+   await page.locator('[data-tab="chemistry"]').tap();
    await page.locator('#recentWaterActivity button').tap();
    assert.equal(await page.locator('#tab-history').isVisible(),true);
    await page.locator('[data-tab="chemistry"]').tap();
