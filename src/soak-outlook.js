@@ -38,15 +38,21 @@ function soakCapacityText(s){
  return label+(s.extended(Math.min(n,120))?'*':'');
 }
 function soakForecastAvailable(c,p){
- return c.facts.fc_ppm?.id&&!c.facts.fc_ppm.guidance_hold&&!c.fcTestHigh&&!c.aerationActive&&p?.current<=c.limits.fc_ppm.upper;
+ return c.facts.fc_ppm?.id&&!c.facts.fc_ppm.guidance_hold&&!c.aerationActive&&Number.isFinite(p?.current);
+}
+function soakRangeNotice(value,{lower,upper}){
+ return value>upper?'FC above '+upper+' ppm':value<=lower?'FC '+(value===lower?'at':'below')+' '+lower+' ppm':'';
 }
 function addSoakPlanner(outlook,c,p,times){
  if(!soakForecastAvailable(c,p))return;
  const lower=c.limits.fc_ppm.lower,solo=soakScenario(p,c.now,1,true,lower);
- if(!solo||solo.before<=lower)return;
+ if(!solo)return;
+ const notice=soakRangeNotice(solo.before,c.limits.fc_ppm);
+ const warning=notice?notice+' now':c.fcTestHigh?'Last FC test high':'';
  const details=document.createElement('details');
  details.id='soakPlanner';
- details.innerHTML='<summary>FC to '+lower+' ppm · '+esc(soakCapacityText(solo))+' solo, showered</summary>'+
+ details.innerHTML='<summary>Soak outlook · '+esc(warning||soakCapacityText(solo)+' solo, showered to '+lower+' ppm')+'</summary>'+
+  (warning?'<p class="soak-warning">'+esc(warning)+'. Retest before use.</p>':'')+
   '<label>Start (MT)<select><option value="0">Now</option>'+
   times.map(([day,t])=>'<option value="'+t+'">'+esc(day+' · '+SpaTime.format(t,{hour:'numeric'}))+'</option>').join('')+
   '<option value="custom">Choose time…</option></select></label><input type="datetime-local" aria-label="Planned start in Mountain Time" hidden><label class="inline"><input type="checkbox" checked> Showered beforehand</label>'+
@@ -63,7 +69,9 @@ function addSoakPlanner(outlook,c,p,times){
    result.textContent='Choose a time in the next 7 days with an FC forecast.';return;
   }
   if(first.before<=lower){result.textContent='FC expected at or below '+lower+' ppm at the start.';return;}
+  const high=clock.value!=='0'&&first.before>c.limits.fc_ppm.upper;
   result.innerHTML='Time to '+lower+' ppm FC · starting ≈'+first.before.toFixed(1)+' ppm'+(first.extended(0)?'*':'')+
+   (high?'<p class="soak-warning">Above '+c.limits.fc_ppm.upper+' ppm at the start.</p>':'')+
    '<div class="party-times">'+[1,2,4].map(n=>'<span data-party="'+n+'">'+n+(n===1?' person':' people')+'<b>'+
     esc(soakCapacityText(soakScenario(p,start,n,shower.checked,lower)))+'</b></span>').join('')+'</div>';
  };

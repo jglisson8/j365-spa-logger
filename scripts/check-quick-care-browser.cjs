@@ -18,6 +18,29 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.equal(await page.locator('#waterOutlook').count(),1,'Water dashboard shows the upcoming outlook');
    const original=await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2'));
    const planner=page.locator('#soakPlanner');
+   for(const high of [true,false]){
+    await page.evaluate(({original,high})=>{
+     const records=JSON.parse(original);
+     records.push({id:'planner-test',type:'chemistry',fill_cycle_id:'qa-fill',timestamp:SpaTime.input(Date.now()-60000),fc_ppm:high?10.5:0.5});
+     write(records);render();
+    },{original,high});
+    assert.equal(await planner.count(),1,'Retain planner outside FC targets');
+    assert.match(await planner.locator('summary').innerText(),high?/Soak outlook.*above 10 ppm/i:/Soak outlook.*below 1 ppm/i);
+    await planner.locator('summary').tap();
+    await planner.locator('[aria-live]').filter({hasText:/ppm/}).waitFor({timeout:3000});
+    assert.equal(await planner.locator('[data-party]').count(),high?3:0);
+    if(high){
+     await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-high-fc-planner.png')});
+     await planner.locator('select').selectOption({index:2});
+     assert.doesNotMatch(await planner.locator('[aria-live]').innerText(),/above 10 ppm/i);
+     assert.match(await planner.innerText(),/retest/i);
+    }
+    await planner.locator('summary').tap();
+    await page.locator('[data-tab="soak"]').tap();
+    assert.match(await page.locator('#soakFcPreview').innerText(),high?/above 10 ppm/i:/below 1 ppm/i);
+    await page.locator('[data-tab="chemistry"]').tap();
+   }
+   await page.evaluate(original=>{localStorage.setItem('j365_spa_events_v2',original);render();window.scrollTo(0,0);},original);
    assert.equal(await planner.count(),1,'Offer a read-only soak forecast');
    await planner.locator('summary').tap();
    await planner.locator('[data-party="1"]').waitFor({timeout:3000});

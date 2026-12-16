@@ -163,6 +163,7 @@ body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not
 #soakPlanner .party-times{display:flex;justify-content:space-between;margin:12px 0;color:var(--water-dim)}
 #soakPlanner b{display:block;color:var(--water-mint);margin-top:4px}
 #soakPlanner .inline{min-height:44px}
+#soakPlanner .soak-warning,#soakFcPreview.soak-warning{color:#ffd092}
 #waterOutlook [data-outlook-chart]{color:var(--water-mint);text-align:left;min-height:40px;padding:0;margin:0;background:none;border:none;font-size:14px}
 #waterOutlook .outlook-timing td{font-size:13px;color:var(--water-dim);text-align:left;padding:0 0 8px}
 #waterOutlook tbody+tbody{border-top:1px solid var(--water-line)}

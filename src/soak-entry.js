@@ -8,12 +8,12 @@ function setupSoakEntry(){
   const preview=document.createElement('div');
   preview.id='soakFcPreview';preview.className='help';preview.setAttribute('aria-live','polite');
   saveButton.before(preview);
-  let projection,limit;
+  let projection,limits,highTest;
   function refreshForecast(){
     const events=activeEvents(),now=Date.now(),models={},context=actionContext(events,now,models);
     const p=models.fc_ppm??fcProjection(events,now);
     projection=soakForecastAvailable(context,p)?p:null;
-    limit=context.limits.fc_ppm.lower;
+    limits=context.limits.fc_ppm;highTest=context.fcTestHigh;
     updatePreview();
   }
   form.addEventListener('submit',()=>queueMicrotask(refreshForecast));
@@ -21,13 +21,15 @@ function setupSoakEntry(){
     preview.hidden=true;
     if(!projection||people.value==='0'||appWorkflowState.dateDirty.has(form)||running)return;
     const minutes=Number(duration.value),count=Number(people.value);
-    const s=soakScenario(projection,Date.now(),count,$('showered').checked,limit);
+    const limit=limits.lower,s=soakScenario(projection,Date.now(),count,$('showered').checked,limit);
     if(!s||!(minutes>0)||minutes>120)return;
     const end=s.residual(minutes);
     if(end==null)return;
     const later=projection.delayed?.ready?s.residual(minutes,60):null;
-    preview.textContent='FC if starting now: ≈'+s.before.toFixed(1)+' → ≈'+end.toFixed(1)+' ppm'+
-      (end<=limit?' · At or below target':'')+(later==null?'':' · ≈'+later.toFixed(1)+' ppm 1 hr later')+
+    const warning=soakRangeNotice(s.before,limits)||(highTest?'Last FC test high':'');
+    preview.classList.toggle('soak-warning',!!warning);
+    preview.textContent=(warning?warning+'. Retest before use. ':'')+'FC if starting now: ≈'+s.before.toFixed(1)+' → ≈'+end.toFixed(1)+' ppm'+
+      (s.before>limit&&end<=limit?' · At or below target':'')+(later==null?'':' · ≈'+later.toFixed(1)+' ppm 1 hr later')+
       (s.extended(minutes+(later==null?0:60))?' · Extrapolated':'');
     preview.hidden=false;
   }
