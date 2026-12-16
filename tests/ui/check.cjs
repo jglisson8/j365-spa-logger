@@ -265,6 +265,23 @@ w.eval("fcFramework[fcFramework.length-1].product='Unknown chemical'");assert.ok
 w.eval("fcFramework.push({id:'soak-block',type:'soak',timestamp:'2026-10-11T23:00',fill_cycle_id:'cal'})");assert.ok(w.eval("fcProjection(fcFramework,Date.parse('2026-10-11T23:10')).status").includes('invalidates'));
 w.eval("Object.assign(fcFramework.at(-1),{bathers:1,duration_minutes:15,showered:true})");const showeredEstimate=w.eval("fcProjection(fcFramework,Date.parse('2026-10-11T23:10'))");assert.ok(showeredEstimate.model);assert.equal(showeredEstimate.soakBased,true);assert.equal(showeredEstimate.soakFit.rate,.05);assert.ok(showeredEstimate.current>=0);
 w.eval("fcFramework.at(-1).showered=false");const unshoweredEstimate=w.eval("fcProjection(fcFramework,Date.parse('2026-10-11T23:10'))");assert.ok(unshoweredEstimate.current<showeredEstimate.current);assert.ok(unshoweredEstimate.status.includes('Soak demand (duration'));
+// Compare planning to an actually replayed event, not just another display.
+for(const showered of [true,false]){
+ const check=w.eval(`(()=>{
+  const rows=fcFramework.slice(0,-1),e={...fcFramework.at(-1),bathers:2,showered:${showered}},t=modelTime(e);
+  const p=fcProjection(rows,t),s=soakScenario(p,t,2,e.showered,1);
+  const actual=fcProjection([...rows,e],t+15*60000).current;
+  const cross=s.crossing();
+  const delayed=soakScenario({...p,delayed:{ready:true,rate:.01,tau:2},delayedSoaks:[]},t,2,e.showered,1);
+  return {actual,preview:s.residual(15),cross,at:s.residual(cross),later:delayed.residual(5,60),
+   basic:s.residual(5,60),stopped:soakScenario({...p,forecast_stop:t+60000},t,2,true,1).residual(5),
+   unsupported:soakScenario({...p,blocked:true},t,2,true,1)};
+ })()`);
+ assert.ok(Math.abs(check.actual-check.preview)<1e-8,JSON.stringify(check));
+ assert.ok(check.cross>0&&Math.abs(check.at-1)<.001,JSON.stringify(check));
+ assert.ok(check.later<check.basic,JSON.stringify(check));
+ assert.equal(check.stopped,null);assert.equal(check.unsupported,null);
+}
 w.eval('fcFramework.pop()');assert.ok(w.eval("fcProjection(fcFramework,Date.parse('2026-10-12T10:00')).model"));
 assert.equal(w.eval("bleachDosePpm({product:'bleach',amount:1,unit:'cup'})"),null);
 w.eval("fcFramework.pop()");const low=w.eval("fcProjection(fcFramework,Date.parse('2026-10-11T22:54'))");assert.ok(low.status.includes('test due now'));

@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.89.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.89.1',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -2666,6 +2666,89 @@ function setupServiceDashboard(){
   `;
   document.head.append(style);
 }
+// Follow the logged curve: book the whole demand at entry and decay the residual.
+function soakDemand(fit,count,minutes,showered){
+ return count*(minutes*fit.rate+(showered?0:fit.entry));
+}
+function soakScenario(p,start,count,showered,lower){
+ const fit=p?.soakFit,k=p?.points?.at(-1)?.k??p?.model?.k;
+ if(!Number.isFinite(start)||!Number.isFinite(p?.current)||p.blocked||p.tablet_context?.active||
+    p.strip_scenarios||!Number.isFinite(fit?.rate)||fit.rate<=0||!Number.isFinite(fit.entry)||fit.entry<0||
+    !(k>0)||!Number.isFinite(k)||!(lower>0)||!Number.isInteger(count)||count<1||count>6)return null;
+ const before=chartProjectionValue(p,start);
+ if(!Number.isFinite(before))return null;
+ function residual(minutes,later=0){
+  const base=chartProjectionValue(p,start+(minutes+later)*60000);
+  if(!Number.isFinite(base))return null;
+  let loss=soakDemand(fit,count,minutes,showered)*Math.exp(-k*(minutes+later)/60);
+  if(later&&p.delayed?.ready){
+   const tail=selectDelayedFit(p.delayed,showered);
+   loss+=delayedDemandLoss(tail.rate*count*minutes,tail.tau,k,later/60);
+  }
+  return Math.max(0,base-loss);
+ }
+ function crossing(){
+  if(residual(0)<=lower)return 0;
+  let lo=0,hi=120;
+  if(residual(hi)>lower)return Infinity;
+  for(let i=0;i<20;i++){
+   const mid=(lo+hi)/2,v=residual(mid);
+   if(v==null||v<=lower)hi=mid;else lo=mid;
+  }
+  return residual(hi)==null?null:hi;
+ }
+ return {before,residual,crossing,extended:m=>start+m*60000>(p.supported_until??p.horizon??Infinity)};
+}
+function soakCapacityText(s){
+ const n=s?.crossing();
+ if(n==null)return 'Unavailable';
+ const label=n===0?'At entry':n===Infinity?'>120 min':n<1?'<1 min':'≈'+Math.round(n)+' min';
+ return label+(s.extended(Math.min(n,120))?'*':'');
+}
+function soakForecastAvailable(c,p){
+ return c.facts.fc_ppm?.id&&!c.facts.fc_ppm.guidance_hold&&!c.fcTestHigh&&!c.aerationActive&&p?.current<=c.limits.fc_ppm.upper;
+}
+function addSoakPlanner(outlook,c,p,times){
+ if(!soakForecastAvailable(c,p))return;
+ const lower=c.limits.fc_ppm.lower,solo=soakScenario(p,c.now,1,true,lower);
+ if(!solo||solo.before<=lower)return;
+ const details=document.createElement('details');
+ details.id='soakPlanner';
+ details.innerHTML='<summary>FC to '+lower+' ppm · '+esc(soakCapacityText(solo))+' solo, showered</summary>'+
+  '<label>Start (MT)<select><option value="0">Now</option>'+
+  times.map(([day,t])=>'<option value="'+t+'">'+esc(day+' · '+SpaTime.format(t,{hour:'numeric'}))+'</option>').join('')+
+  '<option value="custom">Choose time…</option></select></label><input type="datetime-local" aria-label="Planned start in Mountain Time" hidden><label class="inline"><input type="checkbox" checked> Showered beforehand</label>'+
+  '<div aria-live="polite"></div><small>Chlorine demand only, not a recommended soak time. Test before use. * Extrapolated</small>';
+ const clock=details.querySelector('select'),custom=details.querySelector('[type=datetime-local]'),shower=details.querySelector('[type=checkbox]'),result=details.querySelector('div');
+ const title=details.querySelector('summary'),collapsed=title.textContent;
+ custom.min=SpaTime.input(c.now);custom.max=SpaTime.input(c.now+7*86400000);
+ custom.value=SpaTime.input(times[0][1]);
+ const update=()=>{
+  custom.hidden=clock.value!=='custom';
+  const start=custom.hidden?Number(clock.value)||Date.now():SpaTime.parse(custom.value);
+  const first=soakScenario(p,start,1,shower.checked,lower);
+  if(!first||start>c.now+7*86400000||(clock.value!=='0'&&start<Date.now())){
+   result.textContent='Choose a time in the next 7 days with an FC forecast.';return;
+  }
+  if(first.before<=lower){result.textContent='FC expected at or below '+lower+' ppm at the start.';return;}
+  result.innerHTML='Time to '+lower+' ppm FC · starting ≈'+first.before.toFixed(1)+' ppm'+(first.extended(0)?'*':'')+
+   '<div class="party-times">'+[1,2,4].map(n=>'<span data-party="'+n+'">'+n+(n===1?' person':' people')+'<b>'+
+    esc(soakCapacityText(soakScenario(p,start,n,shower.checked,lower)))+'</b></span>').join('')+'</div>';
+ };
+ function reveal(){
+  update();
+  const bottom=document.querySelector('.tabs')?.getBoundingClientRect().top;
+  if(bottom>0&&details.getBoundingClientRect().bottom>bottom)details.scrollIntoView?.({block:'center'});
+ }
+ details.addEventListener('change',reveal);
+ let previousScroll;
+ details.ontoggle=()=>{
+  title.textContent=details.open?'Soak outlook':collapsed;
+  if(details.open){previousScroll=window.scrollY;reveal();}
+  else if(previousScroll!=null)window.scrollTo({top:previousScroll,behavior:'instant'});
+ };
+ outlook.append(details);
+}
 // Presets drive the original controls; only the existing submit/start/finish
 // handlers create events. Keep owner entry separate from the guest form.
 function setupSoakEntry(){
@@ -2673,6 +2756,32 @@ function setupSoakEntry(){
   const form=$('soakForm'),people=$('bathers'),duration=$('minutes'),picker=$('minutesPicker'),jets=$('jetAirUse');
   const counts=people.closest('.two'),shower=$('showered').closest('.inline'),extra=$('soakNotes').closest('details');
   const saveButton=form.querySelector('[type=submit]'),controls=$('aerationControls');
+  const preview=document.createElement('div');
+  preview.id='soakFcPreview';preview.className='help';preview.setAttribute('aria-live','polite');
+  saveButton.before(preview);
+  let projection,limit;
+  function refreshForecast(){
+    const events=activeEvents(),now=Date.now(),models={},context=actionContext(events,now,models);
+    const p=models.fc_ppm??fcProjection(events,now);
+    projection=soakForecastAvailable(context,p)?p:null;
+    limit=context.limits.fc_ppm.lower;
+    updatePreview();
+  }
+  form.addEventListener('submit',()=>queueMicrotask(refreshForecast));
+  function updatePreview(){
+    preview.hidden=true;
+    if(!projection||people.value==='0'||appWorkflowState.dateDirty.has(form)||running)return;
+    const minutes=Number(duration.value),count=Number(people.value);
+    const s=soakScenario(projection,Date.now(),count,$('showered').checked,limit);
+    if(!s||!(minutes>0)||minutes>120)return;
+    const end=s.residual(minutes);
+    if(end==null)return;
+    const later=projection.delayed?.ready?s.residual(minutes,60):null;
+    preview.textContent='FC if starting now: ≈'+s.before.toFixed(1)+' → ≈'+end.toFixed(1)+' ppm'+
+      (end<=limit?' · At or below target':'')+(later==null?'':' · ≈'+later.toFixed(1)+' ppm 1 hr later')+
+      (s.extended(minutes+(later==null?0:60))?' · Extrapolated':'');
+    preview.hidden=false;
+  }
   const dispatch=el=>el.dispatchEvent(new Event('change',{bubbles:true}));
   const mode=document.createElement('div');
   mode.className='soak-buttons soak-mode';
@@ -2736,6 +2845,7 @@ function setupSoakEntry(){
     aerating=next;past=false;extra.open=false;$('aerationOptions').open=false;
   }
   function sync(){
+    updatePreview();
     const next=people.value==='0';
     if(next!==aerating)switchDraft(next);
     if(!next)lastPeople=people.value;
@@ -2781,6 +2891,7 @@ function setupSoakEntry(){
     const result=tab(name,...args);
     if(name==='soak'){
       if(!appWorkflowState.dateDirty.has(form))setClock(localNow());
+      refreshForecast();
       window.scrollTo?.({top:0});
     }
     banner.hidden=!running||name==='soak';
@@ -2793,10 +2904,15 @@ function setupSoakEntry(){
     if(changed){past=false;sync();}
   });
   sync();
+  const refreshVisible=()=>{if(!$('tab-soak').hidden&&!document.hidden)refreshForecast();};
+  $('undoLastSave')?.addEventListener('click',()=>queueMicrotask(refreshVisible));
+  window.setInterval(refreshVisible,60000);
+  document.addEventListener('visibilitychange',refreshVisible);
   const style=document.createElement('style');
   style.textContent=`
   #tab-soak{padding:14px}
   #soakForm{display:flex;flex-direction:column;gap:6px}
+  #soakFcPreview{font-size:13px;margin:0;font-variant-numeric:tabular-nums}
   #soakForm [hidden]{display:none!important}
   #soakForm .soak-counts{display:grid;grid-template-columns:1fr;gap:10px}
   #soakForm label{font-size:14px;margin:0 0 5px}
@@ -3455,12 +3571,13 @@ function renderWaterDashboard(panel,context,actions,projections){
  tiles.after(actions);
  const {now,facts}=context,events=activeEvents(),times=dashboardTimes(now);
  const rows=[];
- let extended=false,hasValues=false;
+ let extended=false,hasValues=false,chlorine;
  for(const [key,name] of [['fc_ppm','FC'],['ph','pH'],['ta_ppm','TA']]){
   const tile=tiles.querySelector('[data-current-parameter="'+key+'"]');
   if(!tile)continue;
   const fact=facts[key],p=projections[key]??(fact.id?(key==='fc_ppm'?fcProjection(events,now):balanceProjection(events,key,now)):null);
   const result=dashboardForecast(p,key,fact,times,now);
+  if(key==='fc_ppm')chlorine=p;
   const value=tile.querySelector('.estimate-value'),raw=value.textContent.slice(name.length+2);
   const [number,...extra]=raw.split(' · ');
   value.innerHTML='<span data-direction="'+result.direction+'">'+name+': </span><b>'+esc(number.replace(/ ppm$/,''))+'</b>'+(number.endsWith(' ppm')?'<small> ppm</small>':'')+(extra.length?'<small> · '+esc(extra.join(' · '))+'</small>':'');
@@ -3479,6 +3596,7 @@ function renderWaterDashboard(panel,context,actions,projections){
  const outlook=document.createElement('section');outlook.id='waterOutlook';
  outlook.innerHTML='<table aria-label="Forecast in Mountain Time"><thead><tr><th scope="col">Outlook</th>'+header+'</tr></thead>'+rows.join('')+'</table>'+(extended?'<small>* Extrapolated</small>':'');
  if(hasValues){
+  addSoakPlanner(outlook,context,chlorine,times);
   outlook.onclick=e=>{
    const row=e.target.closest('[data-outlook]');
    if(row)openExpandedChart(row.dataset.outlook);
@@ -3531,6 +3649,11 @@ body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not
 #waterOutlook thead th:not(:first-child),#waterOutlook small{font-size:11px;font-weight:500;color:var(--water-dim)}
 #waterOutlook tbody th{font-size:13px;color:var(--water-dim)}
 #waterOutlook tbody{cursor:pointer}
+#soakPlanner{border-top:1px solid var(--water-line);margin:4px 0 0;padding:0}
+#nextActions #soakPlanner summary{font-size:14px;color:var(--water-mint);padding:12px 0 4px;min-height:44px}
+#soakPlanner .party-times{display:flex;justify-content:space-between;margin:12px 0;color:var(--water-dim)}
+#soakPlanner b{display:block;color:var(--water-mint);margin-top:4px}
+#soakPlanner .inline{min-height:44px}
 #waterOutlook [data-outlook-chart]{color:var(--water-mint);text-align:left;min-height:40px;padding:0;margin:0;background:none;border:none;font-size:14px}
 #waterOutlook .outlook-timing td{font-size:13px;color:var(--water-dim);text-align:left;padding:0 0 8px}
 #waterOutlook tbody+tbody{border-top:1px solid var(--water-line)}

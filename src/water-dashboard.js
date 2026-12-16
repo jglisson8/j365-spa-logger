@@ -80,12 +80,13 @@ function renderWaterDashboard(panel,context,actions,projections){
  tiles.after(actions);
  const {now,facts}=context,events=activeEvents(),times=dashboardTimes(now);
  const rows=[];
- let extended=false,hasValues=false;
+ let extended=false,hasValues=false,chlorine;
  for(const [key,name] of [['fc_ppm','FC'],['ph','pH'],['ta_ppm','TA']]){
   const tile=tiles.querySelector('[data-current-parameter="'+key+'"]');
   if(!tile)continue;
   const fact=facts[key],p=projections[key]??(fact.id?(key==='fc_ppm'?fcProjection(events,now):balanceProjection(events,key,now)):null);
   const result=dashboardForecast(p,key,fact,times,now);
+  if(key==='fc_ppm')chlorine=p;
   const value=tile.querySelector('.estimate-value'),raw=value.textContent.slice(name.length+2);
   const [number,...extra]=raw.split(' · ');
   value.innerHTML='<span data-direction="'+result.direction+'">'+name+': </span><b>'+esc(number.replace(/ ppm$/,''))+'</b>'+(number.endsWith(' ppm')?'<small> ppm</small>':'')+(extra.length?'<small> · '+esc(extra.join(' · '))+'</small>':'');
@@ -104,6 +105,7 @@ function renderWaterDashboard(panel,context,actions,projections){
  const outlook=document.createElement('section');outlook.id='waterOutlook';
  outlook.innerHTML='<table aria-label="Forecast in Mountain Time"><thead><tr><th scope="col">Outlook</th>'+header+'</tr></thead>'+rows.join('')+'</table>'+(extended?'<small>* Extrapolated</small>':'');
  if(hasValues){
+  addSoakPlanner(outlook,context,chlorine,times);
   outlook.onclick=e=>{
    const row=e.target.closest('[data-outlook]');
    if(row)openExpandedChart(row.dataset.outlook);
@@ -156,6 +158,11 @@ body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not
 #waterOutlook thead th:not(:first-child),#waterOutlook small{font-size:11px;font-weight:500;color:var(--water-dim)}
 #waterOutlook tbody th{font-size:13px;color:var(--water-dim)}
 #waterOutlook tbody{cursor:pointer}
+#soakPlanner{border-top:1px solid var(--water-line);margin:4px 0 0;padding:0}
+#nextActions #soakPlanner summary{font-size:14px;color:var(--water-mint);padding:12px 0 4px;min-height:44px}
+#soakPlanner .party-times{display:flex;justify-content:space-between;margin:12px 0;color:var(--water-dim)}
+#soakPlanner b{display:block;color:var(--water-mint);margin-top:4px}
+#soakPlanner .inline{min-height:44px}
 #waterOutlook [data-outlook-chart]{color:var(--water-mint);text-align:left;min-height:40px;padding:0;margin:0;background:none;border:none;font-size:14px}
 #waterOutlook .outlook-timing td{font-size:13px;color:var(--water-dim);text-align:left;padding:0 0 8px}
 #waterOutlook tbody+tbody{border-top:1px solid var(--water-line)}
