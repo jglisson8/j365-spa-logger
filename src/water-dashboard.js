@@ -82,12 +82,10 @@ function renderWaterDashboard(panel,context,actions,projections){
  const header=times.map(([day,t])=>'<th scope="col">'+day+'<br>'+SpaTime.format(t,{hour:'numeric'})+' MT</th>').join('');
  const outlook=document.createElement('section');outlook.id='waterOutlook';
  outlook.innerHTML='<table aria-label="Forecast in Mountain Time"><thead><tr><th scope="col">Outlook</th>'+header+'</tr></thead>'+rows.join('')+'</table>'+(extended?'<small>* Extrapolated</small>':'');
- if(hasValues)actions.after(outlook);
- for(const card of panel.querySelectorAll('.action-card')){
-  const summary=card.querySelector('summary');
-  summary.textContent='Why & next steps';
-  const focus=card.querySelector('[data-action-focus]');
-  if(!['fill','aeration'].includes(focus.dataset.actionFocus))focus.textContent='Go to field';
+ if(hasValues){
+  // Keep urgent decisions ahead of the forecast without hiding any alerts.
+  const last=[...panel.querySelectorAll(':scope > .action-card')].at(-1);
+  (last||actions).after(outlook);
  }
  panel.insertAdjacentHTML('beforeend',dashboardRecent(events,now));
  const historyButton=panel.querySelector('#recentWaterActivity button');
@@ -126,7 +124,7 @@ body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not
 #nextActions .estimate-value small{font-size:11px;color:var(--water-dim);font-weight:500}
 #nextActions .sample-age{font-size:11px;font-weight:400;margin-top:auto}
 #nextActions .dashboard-actions{margin:12px 0}
-#waterOutlook{padding:11px 14px;background:#122631;border:1px solid var(--water-line);border-radius:14px}
+#waterOutlook{margin:12px 0;padding:11px 14px;background:#122631;border:1px solid var(--water-line);border-radius:14px}
 #waterOutlook table{color:inherit;width:100%;font-size:15px;border-collapse:collapse;table-layout:fixed;text-align:right;font-variant-numeric:tabular-nums}
 #waterOutlook th,#waterOutlook td{padding:3px 0;text-align:right;line-height:1.3;overflow-wrap:anywhere}
 #waterOutlook th:first-child{width:24%;text-align:left}
@@ -137,7 +135,12 @@ body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not
 #nextActions:has(.dashboard-actions) .next-steps-heading{margin:18px 0 8px}
 #nextActions:has(.dashboard-actions) .action-alerts{font-size:13px;margin:6px 0;padding:0;list-style:none;color:#ffd092}
 #nextActions:has(.dashboard-actions) .action-card{padding:8px 0;border-top:1px solid var(--water-line)}
-#nextActions:has(.dashboard-actions) .action-card details:not([open]){float:right;margin:0}
+#nextActions:has(.dashboard-actions) .action-card details{margin:0}
+#nextActions:has(.dashboard-actions) .action-card summary{font-size:13px;min-height:44px;padding:12px 0}
+#nextActions:has(.dashboard-actions) .first-step [data-action-focus],#nextActions:has(.dashboard-actions) .first-step [data-review-fc]{background:var(--water-mint);color:#09222a;font-size:14px;font-weight:700}
+#nextActions:has(.dashboard-actions) .follow-up h3{font-size:14px;color:var(--water-dim)}
+#nextActions:has(.dashboard-actions) .action-card .action-buttons{float:left;margin:0 12px 0 0}
+#nextActions:has(.dashboard-actions) .action-card details[open]{clear:both}
 #nextActions:has(.dashboard-actions) .action-card{display:flow-root}
 #nextActions:has(.dashboard-actions) .action-card .action-buttons{gap:4px}
 #nextActions:has(.dashboard-actions) .action-card button{padding:7px 9px;font-size:12px;min-height:44px}

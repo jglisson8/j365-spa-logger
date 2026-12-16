@@ -38,4 +38,33 @@ run("write([...guidanceEvents,{id:'ph-correction',type:'chemistry',ph:7.5,timest
 const futureFill=run("actionContext([...guidanceEvents,{id:'future-fill',type:'water_change',full:true,new_fill_cycle_id:'future',timestamp:new Date(actionNow+86400000).toISOString()}],actionNow)");assert.equal(futureFill.fill,'f');
 // Custom chart alerts re-evaluate guidance without mutating chemistry records.
 run('write(guidanceEvents);render()');const signatureBeforeLimits=$('nextActions').dataset.signature;$('chartBoundsParameter').value='ta_ppm';$('chartBoundsParameter').dispatchEvent(new w.Event('change'));$('chartBoundLower').value='60';$('chartBoundUpper').value='90';$('saveChartBounds').click();assert.notEqual($('nextActions').dataset.signature,signatureBeforeLimits);
+// The saved FC test must never be copied into a new measurement.
+const fresh=[{id:'p8-fill',type:'water_change',full:true,new_fill_cycle_id:'p8',timestamp:ts(24),gallons:395},{id:'p8-test',type:'chemistry',timestamp:ts(1/60),fill_cycle_id:'p8',fc_ppm:.5,ph:7.5,ta_ppm:50}];
+w.recent=fresh;run('write(recent);render()');
+const review=()=>d.querySelector('[data-review-fc]');
+assert.ok(review(),'Fresh low FC should offer review, not another test');
+assert.doesNotMatch($('nextActions').textContent,/Measure FC now|Go to field/);
+assert.ok(d.querySelector('[data-action-alert="ta_ppm"]'));
+const oldRecords=run('JSON.stringify(read())');
+const stale=review();
+run("write([...recent,{id:'newer',type:'chemistry',timestamp:new Date(Date.now()-1000).toISOString(),fill_cycle_id:'p8',fc_ppm:4}])");
+stale.click();assert.equal($('calculatedActualAmount'),null,'Recheck after sync before opening a calculator');
+run('write(recent);render()');
+$('fc').value='3';review().click();assert.equal($('fc').value,'3');assert.equal($('calculatedActualAmount'),null,'Never replace an existing draft');$('fc').value='';
+const part=base();part.facts.ph=fact(7.5);part.facts.ta_ppm={...fact(55),kind:'estimate'};part.pendingBalance=true;
+assert.equal(plan(part).cards[0].focus,'ta');assert.doesNotMatch(plan(part).cards[0].steps[0],/test pH/i);
+const strip={...fresh[1],measurement_method:'test_strip'};w.stripSample=strip;
+assert.equal(run('savedFcReview(actionContext(recent),[recent[0],stripSample])'),null);
+run('render()');
+review().click();
+assert.equal($('fc').value,'');assert.ok($('calculatedActualAmount'));assert.equal($('actualDoseAdded').checked,false);
+assert.equal(run('JSON.stringify(read())'),oldRecords);
+$('actualDoseAdded').click();$('chemistryForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+const saved=run('read()');assert.equal(saved.filter(e=>e.type==='chemistry').length,1);
+const added=saved.find(e=>e.type==='chemical_addition');assert.equal(added.test_before_dose_id,'p8-test');assert.equal(added.calculation.measurement_timestamp,fresh[1].timestamp);
+assert.equal(added.calculation.source_measurements.fc_ppm,.5);assert.equal(review(),null);
+for(const ev of [{type:'soak',bathers:1,duration_minutes:15},{type:'water_top_off',gallons:5},{type:'chemical_addition',product:'7.5% liquid bleach',amount:1,unit:'fl oz'},{type:'water_change',full:true,new_fill_cycle_id:'other'}]){
+ w.extra={...ev,id:'later',timestamp:ts(.005),fill_cycle_id:'p8'};run('write([...recent,extra]);render()');assert.equal(review(),null,ev.type);
+}
+w.recent[1].timestamp=ts(2);run('write(recent);render()');assert.equal(review(),null);
 console.log('Action guidance: '+combinations+' chemistry combinations, sequencing, estimates, partial retests, fill isolation and non-blocking deferral passed');dom.window.close();

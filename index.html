@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.87.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.88.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -331,32 +331,32 @@ save=function(events,message,autoSync=true){saveWithConditions(events,message,au
 
 $('soakForm').onsubmit=e=>{e.preventDefault();const ts=timestamp(e.currentTarget);save([{...base('soak',ts),bathers:Number($('bathers').value),duration_minutes:Number($('minutes').value),showered:$('showered').checked,temperature_f:Number($('temperature').value),notes:text($('soakNotes').value)}],'Soak saved');$('soakNotes').value='';fillNow()};
 const products=['7.5% liquid bleach','Dichlor','Leisure Time Spa Down','Baking soda','Boric acid','Calcium increaser','Other'],units=['fl oz','tbsp','tsp','cup','mL','oz by weight','grams'];
-function addDose(product=defaultProductChoice('bleach'),amount='',unit='fl oz',snapshot=null){const row=document.createElement('div'),doseTime=$('chemistryForm').querySelector('.time').value||localNow().slice(11);row.className='dose-row';row.innerHTML='<label>Chemical</label><select class="product">'+productOptions(product)+'</select><div class="two"><div><label>Amount</label><input class="amount" type="number" step="any" min="0"></div><div><label>Unit</label><select class="unit">'+units.map(x=>'<option>'+x+'</option>').join('')+'</select></div></div><label>Dose time</label><input class="doseTime" type="time" value="'+doseTime+'"><button class="secondary remove" type="button">Remove</button>';const select=row.querySelector('.product');select.value=product;const freeze=p=>{if(p)row.dataset.productProfile=JSON.stringify(p);else delete row.dataset.productProfile};freeze(snapshot??profileForChoice(product));select.onchange=()=>{if(select.value==='__new_product__'){select.value=product;pendingProductRow=row;openProductEditor();return}product=select.value;delete row.dataset.calculation;freeze(profileForChoice(product))};row.querySelector('.amount').value=amount;row.querySelector('.unit').value=unit;row.querySelector('.remove').onclick=()=>row.remove();$('doses').appendChild(row)}
+function addDose(product=defaultProductChoice('bleach'),amount='',unit='fl oz',snapshot=null){const row=document.createElement('div'),doseTime=$('chemistryForm').querySelector('.time').value||localNow().slice(11);row.className='dose-row';row.innerHTML='<label>Chemical</label><select class="product">'+productOptions(product)+'</select><div class="two"><div><label>Amount</label><input class="amount" type="number" step="any" min="0"></div><div><label>Unit</label><select class="unit">'+units.map(x=>'<option>'+x+'</option>').join('')+'</select></div></div><label>Dose time</label><input class="doseTime" type="time" value="'+doseTime+'"><button class="secondary remove" type="button">Remove</button>';const select=row.querySelector('.product');select.value=product;const freeze=p=>{if(p)row.dataset.productProfile=JSON.stringify(p);else delete row.dataset.productProfile};freeze(snapshot??profileForChoice(product));select.onchange=()=>{if(select.value==='__new_product__'){select.value=product;pendingProductRow=row;openProductEditor();return}product=select.value;delete row.dataset.calculation;delete row.dataset.sourceTest;freeze(profileForChoice(product))};row.querySelector('.amount').value=amount;row.querySelector('.unit').value=unit;row.querySelector('.remove').onclick=()=>row.remove();$('doses').appendChild(row)}
 $('addDose').onclick=()=>addDose();
 function calculatorMeasurements(){const m={};for(const [field,key] of [['fc','fc_ppm'],['cc','cc_ppm'],['ph','ph'],['ta','ta_ppm'],['ch','ch_ppm'],['cya','cya_ppm'],['borates','borates_ppm']]){const value=num($(field).value);if(field==='ph'&&$('ph').value==='8plus')m.ph_bounds={operator:'>=',value:8};else if(value!=null)m[key]=value}const drops=num($('acidDrops').value);if(drops!=null&&(m.ph!=null||m.ph_bounds)){m.acid_demand_drops=drops;m.acid_demand_target_ph=num($('targetPh').value);m.calculation_version='taylor-dry-acid-400gal-v1'}return m}
 function findCalculatorTest(ts,m){return activeEvents().find(e=>e.type==='chemistry'&&e.timestamp===ts&&(!Number.isFinite(entryTime(ts))||modelTime(e)===entryTime(ts))&&Object.entries(m).every(([k,v])=>JSON.stringify(e[k])===JSON.stringify(v)))}
 function warnRepeatedTest(ts,m){const recent=activeEvents().find(e=>e.type==='chemistry'&&e.timestamp!==ts&&Math.abs(parseSpaTime(e.timestamp)-parseSpaTime(ts))<=5*60000&&Object.entries(m).every(([k,v])=>JSON.stringify(e[k])===JSON.stringify(v)));return !recent||confirm('These same readings were logged at '+recent.timestamp+'. Save another measurement anyway? Cancel to avoid a duplicate.');}
 function convertActualDose(product,amount,from,to){if(from===to)return amount;const volume={'fl oz':29.57352,tbsp:14.78676,tsp:4.92892,cup:236.58816,mL:1};if(volume[from]&&volume[to])return amount*volume[from]/volume[to];const grams=balanceDoseMass({...((profileForChoice(product)?.legacy_reference)?{product}:productIdentity(product)),amount,unit:from});if(grams==null)return null;if(to==='grams')return grams;if(to==='oz by weight')return grams/28.3495;const perUnit=balanceDoseMass({...((profileForChoice(product)?.legacy_reference)?{product}:productIdentity(product)),amount:1,unit:to});return perUnit>0?grams/perUnit:null}
 function focusPendingCalculatedDose(){const input=$('calculatedActualAmount');if(!input)return;for(let parent=input.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;input.scrollIntoView?.({behavior:'smooth',block:'center'});input.focus({preventScroll:true});}
-function confirmCalculatedDose(product,suggested,unit){
+function confirmCalculatedDose(product,suggested,unit,source=null){
  if($('calculatedActualAmount')){alert('Finish the dose already awaiting confirmation: keep it in this entry or remove it before choosing another. Your entered amount is unchanged.');focusPendingCalculatedDose();return false;}
  const existing=$('calculatedDoseConfirm');if(existing)existing.remove();
- const profile=profileForChoice(product);if(!profile){alert('Select a saved product before calculating.');return}const ts=timestamp($('chemistryForm')),m=calculatorMeasurements(),notes=text($('chemNotes').value),prior=findCalculatorTest(ts,m),panel=document.createElement('div');
+ const profile=profileForChoice(product);if(!profile){alert('Select a saved product before calculating.');return}const ts=source?.timestamp??timestamp($('chemistryForm')),m=source?{fc_ppm:source.fc_ppm}:calculatorMeasurements(),panel=document.createElement('div');
  const calculation={volume_gallons:VOLUME_GAL,suggested_amount:suggested,unit,source_measurements:m,measurement_timestamp:ts,target_fc_ppm:num($('targetFc').value),target_ph:num($('targetPh').value)};
  if(['bisulfate','hydrochloric'].includes(profile.family)&&m.acid_demand_drops>0){const plan=acidRecommendation(m.acid_demand_drops,VOLUME_GAL,activeEvents(),ts,profile);calculation.acid_response_correction={...plan.correction,reference_mass_grams:plan.reference};}
  const choices=profile.form==='liquid'?['fl oz','tbsp','tsp','cup','mL','grams','oz by weight']:['tsp','tbsp','cup','mL','grams','oz by weight'];panel.id='calculatedDoseConfirm';panel.className='rec';panel.innerHTML=`<strong>Confirm dose · ${esc(profile.name)}</strong><div class="two"><div><label for="calculatedActualAmount">Amount actually added</label><input id="calculatedActualAmount" type="number" min="0" step="any" value="${suggested}"></div><div><label for="calculatedActualUnit">Unit</label><select id="calculatedActualUnit">${choices.map(u=>'<option>'+u+'</option>').join('')}</select></div></div><label>Time added</label><input id="calculatedAddedAt" type="datetime-local" value="${localNow()}"><p class="help">Enter the amount actually added and choose its unit. Changing units keeps your number unchanged; it does not convert it. Nothing records until Save test / additions.</p>${['bisulfate','hydrochloric'].includes(profile.family)&&m.acid_demand_drops>3?'<p class="help">For this large acid-demand result, add half, circulate and retest before adding more. Record only the amount actually added.</p>':''}<button id="confirmActualDose" type="button">Add to draft</button><button id="cancelActualDose" class="secondary" type="button">Cancel</button>`;
  $('recommendations').appendChild(panel);$('cancelActualDose').onclick=()=>panel.remove();
  $('calculatedActualUnit').value=unit;
- $('confirmActualDose').onclick=()=>{const amount=num($('calculatedActualAmount').value),addedAt=$('calculatedAddedAt').value;if(!Number.isFinite(amount)||amount<=0){alert('Enter the positive amount actually added.');return}if(!addedAt||!Number.isFinite(entryTime(addedAt))||entryTime(addedAt)<entryTime(ts)){alert('The addition time must be at or after the test time.');return}if(entryTime(addedAt)>Date.now()){alert('Only log completed additions, not a future dose.');return}if(fillAt(addedAt)!==fillAt(ts)){alert('This test belongs to a different fill. Enter a current-fill test first.');return}
- addDose(product,amount,$('calculatedActualUnit').value,profile);const row=$('doses').lastElementChild;row.querySelector('.doseTime').value=addedAt.slice(11);row.dataset.doseDate=addedAt.slice(0,10);row.dataset.calculation=JSON.stringify(calculation);
+ $('confirmActualDose').onclick=()=>{const amount=num($('calculatedActualAmount').value),addedAt=$('calculatedAddedAt').value;if(!Number.isFinite(amount)||amount<=0){alert('Enter the positive amount actually added.');return}if(!addedAt||!Number.isFinite(entryTime(addedAt))||entryTime(addedAt)<(source?modelTime(source):entryTime(ts))){alert('The addition time must be at or after the test time.');return}if(entryTime(addedAt)>Date.now()){alert('Only log completed additions, not a future dose.');return}if(fillAt(addedAt)!==(source?effectiveModelFill(source,activeEvents()):fillAt(ts))){alert('This test belongs to a different fill. Enter a current-fill test first.');return}
+ addDose(product,amount,$('calculatedActualUnit').value,profile);const row=$('doses').lastElementChild;row.querySelector('.doseTime').value=addedAt.slice(11);row.dataset.doseDate=addedAt.slice(0,10);row.dataset.calculation=JSON.stringify(calculation);if(source)row.dataset.sourceTest=source.id;
  panel.innerHTML='<strong>✓ Dose added to draft</strong><span>Not saved yet. Press Save test / additions below to record everything.</span>';
  };
  return true;
 }
 function calculate(){
  const out=[],fc=$('fc').disabled?null:num($('fc').value),target=num($('targetFc').value),ph=$('ph').disabled||$('ph').value==='8plus'?null:num($('ph').value),targetPh=num($('targetPh').value),drops=$('acidDrops').disabled?null:num($('acidDrops').value),bleach=productForRole('bleach'),acid=productForRole('acid');let bleachOz=null,acidAmount=null,acidUnit='tsp';
- const perOz=bleach?profileFcGrams(bleach,1,'fl oz')*1000/(VOLUME_GAL*3.78541):null;
- if(fc!=null&&target>fc){if(!(perOz>0))out.push('<div class="help">Select a liquid-chlorine product with a usable concentration/density in Products &amp; calculator defaults.</div>');else{bleachOz=Math.round((target-fc)/perOz*10)/10;out.push('<div class="rec"><strong>'+esc(bleach.name)+': ≈'+bleachOz.toFixed(1)+' fl oz</strong><span>'+(bleachOz*2).toFixed(1)+' tbsp · '+(bleachOz*6).toFixed(1)+' tsp · '+(bleachOz/8).toFixed(2)+' cup · '+Math.round(bleachOz*29.5735)+' mL</span><span>Liquid-volume dose for '+VOLUME_GAL+' gallons to raise FC from '+fc+' to about '+target+' ppm. Based on the saved product profile.</span><button class="secondary" type="button" id="useBleach">Add calculated dose</button></div>')}}else if(fc!=null&&target<=fc)out.push('<div class="rec"><strong>No bleach needed</strong><span>Measured FC is already at or above '+target+' ppm.</span></div>');
+ if(fc!=null&&target>fc)bleachOz=liquidChlorineOz(bleach,fc,target);
+ if(fc!=null&&target>fc){if(bleachOz==null)out.push('<div class="help">Select a liquid-chlorine product with a usable concentration/density in Products &amp; calculator defaults.</div>');else{out.push('<div class="rec"><strong>'+esc(bleach.name)+': ≈'+bleachOz.toFixed(1)+' fl oz</strong><span>'+(bleachOz*2).toFixed(1)+' tbsp · '+(bleachOz*6).toFixed(1)+' tsp · '+(bleachOz/8).toFixed(2)+' cup · '+Math.round(bleachOz*29.5735)+' mL</span><span>Liquid-volume dose for '+VOLUME_GAL+' gallons to raise FC from '+fc+' to about '+target+' ppm. Based on the saved product profile.</span><button class="secondary" type="button" id="useBleach">Add calculated dose</button></div>')}}else if(fc!=null&&target<=fc)out.push('<div class="rec"><strong>No bleach needed</strong><span>Measured FC is already at or above '+target+' ppm.</span></div>');
  if(ph!=null&&ph<=targetPh)out.push('<div class="rec"><strong>No acid needed</strong><span>Measured pH is already at or below '+targetPh.toFixed(1)+'.</span></div>');else if(drops===0)out.push('<div class="rec"><strong>No acid-demand dose indicated</strong></div>');else if(Number.isInteger(drops)&&drops>0){
  const plan=acid?acidRecommendation(drops,VOLUME_GAL,activeEvents(),timestamp($('chemistryForm')),acid):null;
  if(!(plan?.grams>0))out.push('<div class="help">Select an acid with a known active concentration in Products &amp; calculator defaults.</div>');else{
@@ -370,7 +370,7 @@ function calculate(){
 // Resolve the installed calculator at input time, including the test-method
 // guard and owner presentation, not the original pre-setup function.
 ['fc','ph','targetFc','targetPh','acidDrops'].forEach(k=>$(k).addEventListener('input',()=>calculate()));
-$('chemistryForm').onsubmit=e=>{e.preventDefault();const ts=timestamp(e.currentTarget),notes=text($('chemNotes').value),m=calculatorMeasurements();if(!$('acidDrops').disabled&&num($('acidDrops').value)!=null&&m.ph==null&&!m.ph_bounds){alert('Enter the measured pH with the acid-demand result.');return}if(Object.keys(m).length&&!findCalculatorTest(ts,m)&&!warnRepeatedTest(ts,m))return;const events=[];if(Object.keys(m).length&&!findCalculatorTest(ts,m))events.push({...base('chemistry',ts),...m,notes});for(const row of document.querySelectorAll('.dose-row')){const amount=num(row.querySelector('.amount').value);if(!(amount>0)){alert('Enter a positive dose amount or remove the row.');return}events.push({...base('chemical_addition',(row.dataset.doseDate||e.currentTarget.querySelector('.date').value)+'T'+row.querySelector('.doseTime').value),...productIdentity(row.querySelector('.product').value,row.dataset.productProfile?JSON.parse(row.dataset.productProfile):null),amount,unit:row.querySelector('.unit').value,notes,...(row.dataset.calculation?{calculation:JSON.parse(row.dataset.calculation),entry_source:'calculator_confirmed_actual'}:{})})}if(!events.length&&notes&&!findCalculatorTest(ts,m))events.push({...base('note',ts),notes});if(!events.length&&!findCalculatorTest(ts,m)){alert('Enter a measurement, addition, or note.');return}save(events,'Chemistry saved');document.querySelectorAll('#chemistryForm input:not(.date):not(.time)').forEach(x=>{if(x.id!=='targetFc')x.value=''});$('ph').value='';$('doses').innerHTML='';$('chemNotes').value='';calculate();fillNow()};
+$('chemistryForm').onsubmit=e=>{e.preventDefault();const ts=timestamp(e.currentTarget),notes=text($('chemNotes').value),m=calculatorMeasurements();if(!$('acidDrops').disabled&&num($('acidDrops').value)!=null&&m.ph==null&&!m.ph_bounds){alert('Enter the measured pH with the acid-demand result.');return}if(Object.keys(m).length&&!findCalculatorTest(ts,m)&&!warnRepeatedTest(ts,m))return;const events=[];if(Object.keys(m).length&&!findCalculatorTest(ts,m))events.push({...base('chemistry',ts),...m,notes});for(const row of document.querySelectorAll('.dose-row')){const amount=num(row.querySelector('.amount').value);if(!(amount>0)){alert('Enter a positive dose amount or remove the row.');return}events.push({...base('chemical_addition',(row.dataset.doseDate||e.currentTarget.querySelector('.date').value)+'T'+row.querySelector('.doseTime').value),...productIdentity(row.querySelector('.product').value,row.dataset.productProfile?JSON.parse(row.dataset.productProfile):null),amount,unit:row.querySelector('.unit').value,notes,...(row.dataset.sourceTest?{test_before_dose_id:row.dataset.sourceTest}:{}),...(row.dataset.calculation?{calculation:JSON.parse(row.dataset.calculation),entry_source:'calculator_confirmed_actual'}:{})})}if(!events.length&&notes&&!findCalculatorTest(ts,m))events.push({...base('note',ts),notes});if(!events.length&&!findCalculatorTest(ts,m)){alert('Enter a measurement, addition, or note.');return}save(events,'Chemistry saved');document.querySelectorAll('#chemistryForm input:not(.date):not(.time)').forEach(x=>{if(x.id!=='targetFc')x.value=''});$('ph').value='';$('doses').innerHTML='';$('chemNotes').value='';calculate();fillNow()};
 
 function cleanerUI(){$('otherPurgeField').hidden=$('purgeProduct').value!=='other';$('otherShellCleanerField').hidden=$('shellCleaner').value!=='other'}
 function maintenanceUI(){const a=$('maintenanceActivity').value,g=$('gallons'),isNewFill=a==='water_change_full';$('filterFields').hidden=!a.startsWith('filter_');$('waterFields').hidden=!a.startsWith('water_');$('newFillFields').hidden=!isNewFill;$('equipmentFields').hidden=!['uv_bulb_replace','quartz_sleeve_clean','quartz_sleeve_replace','inspection','equipment_repair','equipment_replace'].includes(a);$('customFields').hidden=a!=='custom';$('saveMaintenance').textContent=isNewFill?'Start new fill cycle':'Save maintenance';if(isNewFill&&!g.value){g.value=VOLUME_GAL;g.dataset.defaulted='true'}else if(!isNewFill&&g.dataset.defaulted==='true'){g.value='';delete g.dataset.defaulted}cleanerUI()}
@@ -1756,18 +1756,25 @@ function buildActionPlan(c){
  const ch=state('ch_ppm');if(ch==='low')add('ch-low',50,'Review calcium hardness', 'CH is below your selected alert.', ['Finish any active pH/TA correction first.','Confirm CH, then follow a spa-compatible calcium increaser’s label if an adjustment is needed.'],'ch');else if(ch==='high')add('ch-high',50,'Review high calcium hardness','Adding another balancing chemical does not remove calcium.',['Confirm CH and source-water hardness.','Consider an appropriate partial water replacement, then retest chemistry; do not log evaporation top-off as dilution.'],'ch');
  if(c.cya!=null&&c.cya>=c.cyaTarget&&/dichlor/i.test(chemicalName(c.lastSanitizer??{})))add('cya-switch',40,'Your dichlor ramp has reached its target','CYA ≈'+c.cya.toFixed(0)+' ppm versus your '+c.cyaTarget+' ppm target.', ['For your chosen routine, switch from dichlor to liquid chlorine rather than continuing to add CYA.','Base the next sanitizer dose on measured FC; this is not an instruction to add chlorine now.'],'fc');
  if(f.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))add('water-quality',8,'Check water quality before routine balancing','Recent appearance or CC needs attention; pH/TA alone may not explain it.',['Check FC and CC, and confirm the water’s current appearance.','Inspect/rinse filters as appropriate. Follow product/manufacturer troubleshooting; do not guess a shock dose.','Avoid using water that is cloudy or has unresolved sanitizer problems.'],'fc');
+ focusNextSteps(cards,c,ph,ta);
  return {cards:cards.sort((a,b)=>a.priority-b.priority),scenario:ph+'-'+ta,interference};
 }
 function actionSignature(c,id){const keys=id?.startsWith('balance')?['ph','ta_ppm']:id?.startsWith('fc-')?['fc_ppm']:id?.startsWith('ch-')?['ch_ppm']:id==='water-quality'?['fc_ppm','cc_ppm']:Object.keys(c.facts),facts=Object.fromEntries(keys.map(k=>{const v=c.facts[k];return [k,[v.id,v.kind==='carried'?'sample':v.kind,v.changed]]}));return JSON.stringify({fill:c.fill,limits:id?Object.fromEntries(keys.filter(k=>c.limits[k]).map(k=>[k,c.limits[k]])):c.limits,facts,last:id?undefined:c.evidence.at(-1),acid:id&&!id.startsWith('balance')?undefined:c.acidTaAfter,cya:!id||id==='cya-switch'?c.cya:undefined,cyaTarget:id==='cya-switch'?c.cyaTarget:undefined,sanitizer:id==='cya-switch'?c.lastSanitizer?.id:undefined,appearance:!id||id==='water-quality'?c.appearance:undefined,interference:!!c.fcTestHigh,aeration:id==='aeration-active'?c.aerationIds:undefined})}
 function renderActionGuidance(){const panel=$('nextActions');if(!panel)return;const projections={},context=actionContext(activeEvents(),Date.now(),projections),plan=buildActionPlan(context),signature=actionSignature(context);let deferred;try{deferred=JSON.parse(localStorage.getItem('j365_deferred_actions_v1')||'[]')}catch{deferred=[]}if(!Array.isArray(deferred))deferred=[];deferred=deferred.filter(d=>d&&typeof d.id==='string');const visible=plan.cards.filter(c=>!deferred.some(d=>d.id===c.id&&d.signature===actionSignature(context,c.id))),hidden=plan.cards.length-visible.length;
  const alerts=actionAlerts(context),alertMarkup=alerts.length?'<ul class="action-alerts" aria-label="Values to review">'+alerts.map(a=>'<li data-action-alert="'+a.key+'" data-alert-side="'+a.side+'">'+esc(a.summary)+'</li>').join('')+'</ul>':'';
- panel.dataset.signature=signature;const factValues=['fc_ppm','ph','ta_ppm'].map(key=>{const f=context.facts[key],name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key];if(f.kind==='unknown')return name+': '+(f.ph_model_limit?phModelLimitText(f.ph_model_limit):f.display_range?'≈'+[...new Set(f.display_range.map(v=>v.toFixed(2)))].join('–'):Number.isFinite(f.display_estimate)?'≈'+f.display_estimate.toFixed(key==='ta_ppm'?0:1)+(key==='ph'?'':' ppm'):'needs a reading');return name+': '+(f.kind==='estimate'||f.kind==='carried'||key==='ta_ppm'?'≈':'')+(f.hi===Infinity?'≥':'')+f.value.toFixed(key==='ta_ppm'?0:1)+(key==='ph'?'':' ppm')}),factMarkup=factValues.map((value,index)=>'<span class="estimate-value" data-estimate-parameter="'+['fc_ppm','ph','ta_ppm'][index]+'">'+esc(value)+'</span>').join(' · '),card=c=>'<article class="action-card"><h3>'+esc(c.title)+'</h3><p>'+esc(c.steps[0])+'</p><details><summary>Why &amp; suggested sequence</summary><p>'+esc(c.reason)+'</p><ol>'+c.steps.slice(1).map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol></details><div class="action-buttons"><button type="button" class="secondary" data-action-focus="'+c.focus+'">'+(c.focus==='fill'?'Open service':c.focus==='aeration'?'Open aeration':'Open test / dose')+'</button><button type="button" class="secondary" data-action-defer="'+c.id+'">Not now</button></div></article>';
+ panel.dataset.signature=signature;const factValues=['fc_ppm','ph','ta_ppm'].map(key=>{const f=context.facts[key],name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key];if(f.kind==='unknown')return name+': '+(f.ph_model_limit?phModelLimitText(f.ph_model_limit):f.display_range?'≈'+[...new Set(f.display_range.map(v=>v.toFixed(2)))].join('–'):Number.isFinite(f.display_estimate)?'≈'+f.display_estimate.toFixed(key==='ta_ppm'?0:1)+(key==='ph'?'':' ppm'):'needs a reading');return name+': '+(f.kind==='estimate'||f.kind==='carried'||key==='ta_ppm'?'≈':'')+(f.hi===Infinity?'≥':'')+f.value.toFixed(key==='ta_ppm'?0:1)+(key==='ph'?'':' ppm')}),factMarkup=factValues.map((value,index)=>'<span class="estimate-value" data-estimate-parameter="'+['fc_ppm','ph','ta_ppm'][index]+'">'+esc(value)+'</span>').join(' · '),card=c=>nextStepCard(c,c===visible[0]);
  // Do not make sanitizer and balancing actions compete for one visible slot.
  // Preserve priority/deferral and keep only lower-priority extras collapsed.
  const upfront=visible.filter((c,i)=>i===0||/^(fc-|balance-)/.test(c.id)),other=visible.filter(c=>!upfront.includes(c));
  // Keep the live entry controls and draft listeners across dashboard refreshes.
  const entryActions=$('waterEntryActions');
  if(entryActions&&panel.contains?.(entryActions))panel.before(entryActions);
+ const review=visible.find(c=>c.reviewFc);
+ if(review){
+  const dose=savedFcReview(context,activeEvents());
+  if(dose){review.sampleId=dose.sample.id;review.steps[0]=dose.product.name+' · Target '+dose.target+' ppm. Keep products separate and allow mixing.';}
+  else{review.reviewFc=false;review.button='Log new test';review.steps[0]='Check your sanitizer setup and water conditions before adjusting. No automatic dose.';}
+ }
  panel.innerHTML='<h2>Current estimates</h2><p class="current-estimates">'+factMarkup+'</p><h2 class="next-steps-heading">Next steps</h2>'+alertMarkup+(visible.length?upfront.map(card).join('')+(other.length?'<details><summary>Other suggestions ('+other.length+')</summary>'+other.map(card).join('')+'</details>':''):'<p>'+(hidden?'Suggestions deferred for these readings.':alerts.length?'Review the flagged values before choosing an adjustment.':'Things look good—enjoy the tub.')+'</p>')+(hidden?'<button type="button" class="secondary" data-action-reset>Show deferred ('+hidden+')</button>':'')+(visible.length?'<p class="help">Add products separately; never mix acid and chlorine. Follow label directions.</p>':'<p class="help">Based on logged readings and estimates—not a water-safety clearance.</p>')+'<details><summary>How guidance works</summary><p class="help">Uses the current fill, selected alerts and saved records. ≈ marks current estimates; values without it are recent samples. TA is carried forward from its last test. Actual samples remain unchanged in History and Trends. The 60 ppm TA sequencing guard is a general planning reference, not the Jacuzzi TA target. Product labels take precedence. Lower CLEARRAY-era FC thresholds assume functioning UV; hardware operation is not verified here. No chemicals are added or logged by this panel.</p><a href="https://www.jacuzzi.com/en-us/Beginners-Guide-to-Setting-Up-Your-Jacuzzi.html" target="_blank" rel="noopener noreferrer">Jacuzzi balancing guidance</a> · <a href="https://taylortechnologies.com/pages/technical-faqs" target="_blank" rel="noopener noreferrer">Taylor testing guidance</a></details>';
  decorateRightNow(panel,context);
  if(entryActions?.classList?.contains('dashboard-actions'))renderWaterDashboard(panel,context,entryActions,projections);
@@ -2406,14 +2413,14 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   const refreshHistorySheet=()=>{if(!sheet.open||!selectedHistoryId)return;const records=read(),seen=new Set();while(!seen.has(selectedHistoryId)){seen.add(selectedHistoryId);const replacement=records.find(e=>e.supersedes_event_id===selectedHistoryId);if(!replacement)break;selectedHistoryId=replacement.id;}const entry=[...$('history').querySelectorAll('.entry')].find(e=>[...e.querySelectorAll('[data-edit],[data-remove-record],[data-restore-record]')].some(b=>(b.dataset.edit||b.dataset.removeRecord||b.dataset.restoreRecord)===selectedHistoryId));if(entry)populateHistorySheet(entry);else{$('historySheetBody').textContent='This entry changed. Close and reopen it from History.';originalEntry=null;}};
   $('history').addEventListener('click',e=>{const summary=e.target.closest('summary');if(!summary||!summary.closest('.entry'))return;e.preventDefault();populateHistorySheet(summary.closest('.entry'));sheet.showModal();});
   sheet.addEventListener('click',e=>{const action=e.target.closest('[data-edit],[data-remove-record],[data-restore-record]');if(!action||!originalEntry)return;const match=[...originalEntry.querySelectorAll('button')].find(b=>b.outerHTML===action.outerHTML);if(match){match.click();if(!action.hasAttribute('data-edit'))sheet.close();}});
-  const compactActions=()=>{for(const card of $('nextActions').querySelectorAll('.action-card')){const focus=card.querySelector('[data-action-focus]');if(focus&&!['fill','aeration'].includes(focus.dataset.actionFocus))focus.textContent='Go to field';}};
-  const originalRender=render;render=function(){originalRender();renderHistoryTimeline();compactActions();refreshHistorySheet();};
+
+  const originalRender=render;render=function(){originalRender();renderHistoryTimeline();refreshHistorySheet();};
   // Browser/Android Back closes the top editor/chart first, including nested sheets.
   const dialogs=[...document.querySelectorAll('dialog')];let handlingBack=false;
   for(const dialog of dialogs){new MutationObserver(()=>{if(dialog.open&&!handlingBack&&history.state?.spaDialog!==dialog.id)history.pushState({...history.state,spaDialog:dialog.id},'');}).observe(dialog,{attributes:true,attributeFilter:['open']});dialog.addEventListener('close',()=>{if(!handlingBack&&history.state?.spaDialog===dialog.id)history.back();});dialog.addEventListener('cancel',e=>{if(history.state?.spaDialog===dialog.id){e.preventDefault();history.back();}});}
   window.addEventListener('popstate',e=>{handlingBack=true;popping=true;for(const d of dialogs)if(d.open&&d.id!==e.state?.spaDialog)d.close();if(e.state?.spaDialog){const d=$(e.state.spaDialog);if(d&&!d.open)d.showModal();}if(e.state?.spaTab&&current!==e.state.spaTab)setTab(e.state.spaTab);queueMicrotask(()=>{handlingBack=false;popping=false;});});
   const settings=document.createElement('details');settings.id='appConnectionSettings';settings.className='optional';settings.innerHTML='<summary>App &amp; connection</summary><p class="help">App '+APP_VERSION+' · installs and offline data are specific to this device and browser.</p>';$('tab-maintenance').append(settings);settings.append($('backupStatus'));queueMicrotask(()=>{const help=$('pwaHelp');if(help){settings.append(help);help.style.display='block';}});
-  renderHistoryTimeline();compactActions();
+  renderHistoryTimeline();
 }
 // Both sizes use the original plot, its time domain and its inspection metadata.
 function decorateTrendPlot(card,svg,meta,expanded){
@@ -2945,8 +2952,8 @@ function setupAppWorkflow(){
     });
     rememberDose(product,unit);
   };
-  const originalConfirm=confirmCalculatedDose;confirmCalculatedDose=function(product,amount,unit){
-    if(!originalConfirm(product,amount,unit))return;const u=preferredUnit(product);
+  const originalConfirm=confirmCalculatedDose;confirmCalculatedDose=function(product,amount,unit,source){
+    if(!originalConfirm(product,amount,unit,source))return;const u=preferredUnit(product);
     // Convert only the untouched, newly opened suggestion. Subsequent user unit
     // changes retain the entered number, matching the established unit contract.
     if(u&&$('calculatedActualUnit')&&[...$('calculatedActualUnit').options].some(o=>o.value===u)){
@@ -3279,6 +3286,85 @@ function setupQuickCareUi(){
   const style=document.createElement('style');style.textContent='.app-ui #nextActions>.current-estimates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:14px}.app-ui .right-now-tile{display:flex;flex-direction:column;justify-content:flex-start;text-align:left;gap:5px;width:100%;margin:0;padding:10px 8px;min-height:76px;background:#142d37;border:1px solid #355c63;border-radius:10px}.app-ui .right-now-tile .estimate-value{white-space:normal;font-size:14px;font-weight:650;overflow-wrap:anywhere}.sample-age{font-size:10px;color:#acc5ce;line-height:1.35}.right-now-tile:focus-visible{outline:2px solid #79d6c2;outline-offset:2px}.recent-dose-amounts{margin:10px 0}.recent-dose-amounts .help{font-size:11px;margin:0 0 5px}.dose-shortcut-buttons{display:flex;gap:7px;flex-wrap:wrap}.dose-shortcut-buttons button{width:auto;margin:0;min-height:44px;padding:8px 12px}';document.head.append(style);
   renderActionGuidance();refresh();
 }
+// Use the same dose calculation for a new test and a review of a saved test.
+function liquidChlorineOz(profile,fc,target){
+ const perOz=profile?profileFcGrams(profile,1,'fl oz')*1000/(VOLUME_GAL*3.78541):null;
+ return perOz>0?Math.round((target-fc)/perOz*10)/10:null;
+}
+
+// Only a direct, unchanged current-fill measurement may seed a calculator.
+// Recheck at tap time: a resumed dashboard can outlive the one-hour sample window.
+function savedFcReview(c,events){
+ const f=c.facts.fc_ppm,sample=events.find(e=>e.id===f.id);
+ if(!c.fill||!sample||f.kind!=='sample'||f.changed?.length||f.guidance_hold||
+    c.pendingSanitizer||c.aerationActive||c.fcTestHigh||actionRange(f,c.limits.fc_ppm)!=='low'||
+    isStripParameter(sample,'fc_ppm')||sample.historical||sample.fc_ppm!==f.value||
+    effectiveModelFill(sample,events)!==c.fill||tabletContext(events,c.now)?.active||
+    c.facts.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))return null;
+ const at=modelTime(sample);
+ if(!Number.isFinite(at)||at>c.now||c.now-at>3600000)return null;
+ const target=num($('targetFc').value),product=productForRole('bleach');
+ if(!Number.isFinite(target)||target<=f.value||target<c.limits.fc_ppm.lower||target>Math.min(10,c.limits.fc_ppm.upper)||product?.family!=='hypochlorite')return null;
+ const oz=liquidChlorineOz(product,f.value,target);
+ return Number.isFinite(oz)&&oz>0?{sample,target,product,oz}:null;
+}
+
+function focusNextSteps(cards,c,ph,ta){
+ const f=c.facts,measured=k=>f[k]?.kind==='sample'&&!f[k].changed?.length;
+ const needPh=!measured('ph'),needTa=!measured('ta_ppm')&&f.ta_ppm.kind!=='carried';
+ for(const card of cards){
+  if(card.id==='fc-low'){
+   if(c.pendingSanitizer){
+    card.steps[0]='A dose is logged. Let it mix, then test FC before adding more.';
+   }else if(measured('fc_ppm')){
+    card.title='Review chlorine adjustment';
+    card.steps[0]='Use the recent FC test to review your sanitizer plan.';
+    card.reviewFc=true;
+   }else{
+    card.title='Confirm low chlorine';
+    card.steps[0]='Test FC before adjusting. The low value is an estimate.';
+   }
+  }
+  if(card.id==='fc-unknown'&&c.pendingSanitizer&&!f.fc_ppm.hold_reason){
+   card.title='Test FC after mixing';
+   card.steps[0]='A sanitizer dose is logged. Check its effect before adding more.';
+  }
+  if(!card.id.startsWith('balance-'))continue;
+  if(needPh||needTa){
+   const missing=needPh&&needTa?'pH and TA':needPh?'pH':'TA';
+   card.focus=needPh?'ph':'ta';
+   card.heading='Test '+missing+(c.pendingBalance?' after mixing':'');
+   card.title=card.heading+(ta==='low'?' · TA below target':'');
+   card.button='Enter '+missing;
+   card.steps[0]=f.ph?.ph_model_limit?'The forecast reached its limit. Test pH before adjusting.':
+    c.needsPostAerationBalance?'Check '+missing+' now that aeration has ended.':
+    c.pendingBalance?'An adjustment is logged. Check its effect before making another.':
+    'Confirm the current level before adjusting.';
+  }else if(ph==='high'){
+   card.steps[0]=c.acidTaAfter==null?'Check acid demand with the Taylor kit before adjusting.':
+    card.id==='balance-high-low'?card.steps[1]:'Review the saved acid demand and its effect on TA before adjusting.';
+  }else if(ph==='low'){
+   card.steps[0]=card.steps[1];
+   if(ta!=='low'){card.focus='aeration';card.button='Open aeration';}
+  }else if(ta==='low'){
+   card.title='Review low TA';
+   card.steps[0]='Use the baking soda calculator to review a TA adjustment.';
+  }else if(ta==='high'){
+   card.steps[0]='Review the pH trend before deciding whether TA needs correction.';
+   card.trend='ph';card.button='View pH trend';
+  }
+ }
+}
+
+function nextStepCard(card,primary){
+ const {id,title,reason,steps,focus}=card;
+ const labels={fc:'Test FC',ta:'Test TA',ph:'Test pH',ch:'Test CH',cc:'Test CC',acidDrops:'Acid demand',fill:'Open service',aeration:'Open aeration'};
+ const action=card.reviewFc?'data-review-fc="'+esc(card.sampleId)+'"':card.trend?'data-step-trend="'+esc(card.trend)+'"':'data-action-focus="'+esc(focus)+'"';
+ return '<article class="action-card'+(primary?' first-step':' follow-up')+'" data-step="'+esc(id)+'"><h3>'+esc(card.heading||title)+'</h3><p>'+esc(steps[0])+'</p>'+
+  '<div class="action-buttons"><button type="button" class="secondary" '+action+'>'+esc(card.reviewFc?'Review dose':card.button||labels[focus]||'Open test')+'</button>'+
+  '<button type="button" class="secondary" data-action-defer="'+esc(id)+'">Not now</button></div>'+
+  '<details><summary>Why &amp; next steps</summary><p>'+esc(reason)+'</p><ol>'+steps.slice(1).filter(s=>s!==steps[0]).map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol></details></article>';
+}
 // Owner dashboard. The chart model owns the curve, limits and crossing times.
 function dashboardTimes(now){
  const today=SpaTime.day(now),tonight=SpaTime.parse(today+'T20:00');
@@ -3363,12 +3449,10 @@ function renderWaterDashboard(panel,context,actions,projections){
  const header=times.map(([day,t])=>'<th scope="col">'+day+'<br>'+SpaTime.format(t,{hour:'numeric'})+' MT</th>').join('');
  const outlook=document.createElement('section');outlook.id='waterOutlook';
  outlook.innerHTML='<table aria-label="Forecast in Mountain Time"><thead><tr><th scope="col">Outlook</th>'+header+'</tr></thead>'+rows.join('')+'</table>'+(extended?'<small>* Extrapolated</small>':'');
- if(hasValues)actions.after(outlook);
- for(const card of panel.querySelectorAll('.action-card')){
-  const summary=card.querySelector('summary');
-  summary.textContent='Why & next steps';
-  const focus=card.querySelector('[data-action-focus]');
-  if(!['fill','aeration'].includes(focus.dataset.actionFocus))focus.textContent='Go to field';
+ if(hasValues){
+  // Keep urgent decisions ahead of the forecast without hiding any alerts.
+  const last=[...panel.querySelectorAll(':scope > .action-card')].at(-1);
+  (last||actions).after(outlook);
  }
  panel.insertAdjacentHTML('beforeend',dashboardRecent(events,now));
  const historyButton=panel.querySelector('#recentWaterActivity button');
@@ -3407,7 +3491,7 @@ body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not
 #nextActions .estimate-value small{font-size:11px;color:var(--water-dim);font-weight:500}
 #nextActions .sample-age{font-size:11px;font-weight:400;margin-top:auto}
 #nextActions .dashboard-actions{margin:12px 0}
-#waterOutlook{padding:11px 14px;background:#122631;border:1px solid var(--water-line);border-radius:14px}
+#waterOutlook{margin:12px 0;padding:11px 14px;background:#122631;border:1px solid var(--water-line);border-radius:14px}
 #waterOutlook table{color:inherit;width:100%;font-size:15px;border-collapse:collapse;table-layout:fixed;text-align:right;font-variant-numeric:tabular-nums}
 #waterOutlook th,#waterOutlook td{padding:3px 0;text-align:right;line-height:1.3;overflow-wrap:anywhere}
 #waterOutlook th:first-child{width:24%;text-align:left}
@@ -3418,7 +3502,12 @@ body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not
 #nextActions:has(.dashboard-actions) .next-steps-heading{margin:18px 0 8px}
 #nextActions:has(.dashboard-actions) .action-alerts{font-size:13px;margin:6px 0;padding:0;list-style:none;color:#ffd092}
 #nextActions:has(.dashboard-actions) .action-card{padding:8px 0;border-top:1px solid var(--water-line)}
-#nextActions:has(.dashboard-actions) .action-card details:not([open]){float:right;margin:0}
+#nextActions:has(.dashboard-actions) .action-card details{margin:0}
+#nextActions:has(.dashboard-actions) .action-card summary{font-size:13px;min-height:44px;padding:12px 0}
+#nextActions:has(.dashboard-actions) .first-step [data-action-focus],#nextActions:has(.dashboard-actions) .first-step [data-review-fc]{background:var(--water-mint);color:#09222a;font-size:14px;font-weight:700}
+#nextActions:has(.dashboard-actions) .follow-up h3{font-size:14px;color:var(--water-dim)}
+#nextActions:has(.dashboard-actions) .action-card .action-buttons{float:left;margin:0 12px 0 0}
+#nextActions:has(.dashboard-actions) .action-card details[open]{clear:both}
 #nextActions:has(.dashboard-actions) .action-card{display:flow-root}
 #nextActions:has(.dashboard-actions) .action-card .action-buttons{gap:4px}
 #nextActions:has(.dashboard-actions) .action-card button{padding:7px 9px;font-size:12px;min-height:44px}
@@ -3507,6 +3596,24 @@ function setupWaterEntryTasks(){
     mode=requested==='dose'&&hasReadings()?'test':requested;form.hidden=false;header.hidden=false;actions.hidden=true;document.body.classList.add('water-entry-open');dose.open=true;
     navigating=true;try{setTab('chemistry');}finally{navigating=false;}syncLayout();window.scrollTo?.({top:0,behavior:'auto'});
   };
+  $('nextActions').addEventListener('click',event=>{
+    if(event.target.closest('[data-step-trend="ph"]')){openExpandedChart('ph');return;}
+    const button=event.target.closest('[data-review-fc]');if(!button)return;
+    if(dirty()||hasReadings()){
+      $('waterEntryResume').hidden=false;
+      $('toast').textContent='Finish or clear the existing entry before reviewing another dose.';
+      $('waterEntryResume').focus();return;
+    }
+    const events=activeEvents(),review=savedFcReview(actionContext(events),events);
+    if(!review||review.sample.id!==button.dataset.reviewFc){
+      renderActionGuidance();$('toast').textContent='Water information changed. Check the updated next step.';return;
+    }
+    open('dose');
+    confirmCalculatedDose(productChoice(review.product),review.oz,'fl oz',review.sample);
+    const origin=$('calculatedDoseConfirm')?.querySelector('.dose-origin');
+    if(origin)origin.textContent='Saved FC '+review.sample.fc_ppm+' → '+review.target+' ppm · '+origin.textContent;
+    syncLayout();
+  });
   $('startWaterTest').onclick=()=>open('test');$('waterEntryResume').onclick=()=>open(hasReadings()?'test':'dose');$('closeWaterEntry').onclick=close;
   const quick=$('quickLogDose').onclick;$('quickLogDose').onclick=()=>{open('dose');quick();};
   const add=addDose;addDose=function(...args){if(mode===null)open(hasReadings()?'test':'dose');const result=add(...args),row=$('doses').lastElementChild;if(row&&!row.querySelector('.amount').value)untouchedRows.set(row,rowState(row));syncLayout();return result;};

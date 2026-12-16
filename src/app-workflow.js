@@ -131,8 +131,8 @@ function setupAppWorkflow(){
     });
     rememberDose(product,unit);
   };
-  const originalConfirm=confirmCalculatedDose;confirmCalculatedDose=function(product,amount,unit){
-    if(!originalConfirm(product,amount,unit))return;const u=preferredUnit(product);
+  const originalConfirm=confirmCalculatedDose;confirmCalculatedDose=function(product,amount,unit,source){
+    if(!originalConfirm(product,amount,unit,source))return;const u=preferredUnit(product);
     // Convert only the untouched, newly opened suggestion. Subsequent user unit
     // changes retain the entered number, matching the established unit contract.
     if(u&&$('calculatedActualUnit')&&[...$('calculatedActualUnit').options].some(o=>o.value===u)){

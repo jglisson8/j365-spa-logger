@@ -71,6 +71,24 @@ function setupWaterEntryTasks(){
     mode=requested==='dose'&&hasReadings()?'test':requested;form.hidden=false;header.hidden=false;actions.hidden=true;document.body.classList.add('water-entry-open');dose.open=true;
     navigating=true;try{setTab('chemistry');}finally{navigating=false;}syncLayout();window.scrollTo?.({top:0,behavior:'auto'});
   };
+  $('nextActions').addEventListener('click',event=>{
+    if(event.target.closest('[data-step-trend="ph"]')){openExpandedChart('ph');return;}
+    const button=event.target.closest('[data-review-fc]');if(!button)return;
+    if(dirty()||hasReadings()){
+      $('waterEntryResume').hidden=false;
+      $('toast').textContent='Finish or clear the existing entry before reviewing another dose.';
+      $('waterEntryResume').focus();return;
+    }
+    const events=activeEvents(),review=savedFcReview(actionContext(events),events);
+    if(!review||review.sample.id!==button.dataset.reviewFc){
+      renderActionGuidance();$('toast').textContent='Water information changed. Check the updated next step.';return;
+    }
+    open('dose');
+    confirmCalculatedDose(productChoice(review.product),review.oz,'fl oz',review.sample);
+    const origin=$('calculatedDoseConfirm')?.querySelector('.dose-origin');
+    if(origin)origin.textContent='Saved FC '+review.sample.fc_ppm+' → '+review.target+' ppm · '+origin.textContent;
+    syncLayout();
+  });
   $('startWaterTest').onclick=()=>open('test');$('waterEntryResume').onclick=()=>open(hasReadings()?'test':'dose');$('closeWaterEntry').onclick=close;
   const quick=$('quickLogDose').onclick;$('quickLogDose').onclick=()=>{open('dose');quick();};
   const add=addDose;addDose=function(...args){if(mode===null)open(hasReadings()?'test':'dose');const result=add(...args),row=$('doses').lastElementChild;if(row&&!row.querySelector('.amount').value)untouchedRows.set(row,rowState(row));syncLayout();return result;};

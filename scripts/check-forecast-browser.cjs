@@ -22,6 +22,19 @@ fs.mkdirSync(out,{recursive:true});
     await page.goto('https://spa.test/');
     const stored=await page.evaluate(()=>JSON.stringify(read()));
     if(journey.actionAlerts){for(const key of journey.actionAlerts){const alert=page.locator('[data-action-alert="'+key+'"]');await alert.waitFor({state:'visible'});assert.equal(await alert.evaluate(n=>!!n.closest('details')),false,name+' review alert cannot be hidden by another parameter');}await page.screenshot({path:path.join(out,name+'-low-ta-next-steps.png')});}
+    if(journey.id==='low-ta-with-bounded-ph-and-low-fc'){
+     const review=page.locator('[data-review-fc]');
+     assert.equal(await review.count(),1);
+     assert.ok(await review.evaluate(b=>b.getBoundingClientRect().bottom<document.querySelector('.tabs').getBoundingClientRect().top));
+     assert.doesNotMatch(await page.locator('#nextActions').innerText(),/Measure FC now|Go to field/);
+     await review.tap();
+     assert.equal(await page.locator('#fc').inputValue(),'');
+     assert.equal(await page.locator('#actualDoseAdded').isChecked(),false);
+     assert.match(await page.locator('.dose-origin').innerText(),/Saved FC 0.5/);
+     await page.locator('#cancelActualDose').tap();
+     await page.locator('#closeWaterEntry').tap();
+     assert.equal(await page.evaluate(()=>JSON.stringify(read())),stored,'Review and cancel writes nothing');
+    }
     for(const key of ['fc_ppm','ph','ta_ppm']){
      const expected=journey.expected[key],model=await page.evaluate(key=>{const p=key==='fc_ppm'?fcProjection(activeEvents()):balanceProjection(activeEvents(),key),f=actionContext(activeEvents()).facts[key],name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key],text=[...document.querySelectorAll('.current-estimates .estimate-value')].find(n=>n.textContent.startsWith(name+':'))?.textContent??'';return {value:p.current,blocked:p.blocked,display:Number.isFinite(f.display_estimate)?f.display_estimate:f.kind!=='unknown'?f.value:null,home:text};},key);
      assert.equal(Number.isFinite(model.value),expected.numeric,name+' '+journey.id+' '+key+' forecast availability');
