@@ -6,7 +6,10 @@ w.eval('chartRenders=0;chartBefore=renderCharts;renderCharts=function(...a){char
 w.eval('setTab("trends")');assert.equal(w.chartRenders,1);assert.ok($('trendCharts').querySelector('svg'));w.eval('setTab("chemistry");setTab("trends")');assert.equal(w.chartRenders,1,'Simple tab round trip reuses already drawn chart');
 w.eval('setTab("chemistry");write([...read(),{id:"latest",type:"chemistry",fill_cycle_id:"lazy-fill",timestamp:"2026-11-04T11:00",ph:7.4,fc_ppm:6,ta_ppm:100}]);render()');assert.equal(w.chartRenders,1,'Hidden chart work deferred after a change');const raw=w.localStorage.getItem('j365_spa_events_v2');
 w.eval('setTab("trends")');assert.equal(w.chartRenders,2);assert.equal(w.eval('[...chartInspection.values()].find(m=>m.key==="ph").projection.points[0].v'),7.4);
+$('openSettings').click();
+assert.equal($('modelAssumptions').textContent,'','Settings should not calculate closed diagnostics');
 w.eval('beta.open=true');w.eval('beta.dispatchEvent(new Event("toggle"))');assert.match($('modelAssumptions').textContent,/CYA 30 ppm/);
+w.eval('setTab("trends")');
 w.eval('openExpandedChart("ph");zoomRenders=0;zoomBefore=updateExpandedChart;updateExpandedChart=function(){zoomRenders++;return zoomBefore()}');
 const svg=$('expandedChart').querySelector('svg'),pointer=(target,type,id,x)=>{const event=new w.MouseEvent(type,{bubbles:true,clientX:x});Object.defineProperty(event,'pointerId',{value:id});target.dispatchEvent(event)};
 pointer(svg,'pointerdown',1,150);pointer(svg,'pointerdown',2,350);for(const x of [360,380,400,420])pointer($('expandedChart'),'pointermove',2,x);assert.equal(w.zoomRenders,0,'Pinch motion previews without recomputing chemistry on every move');assert.match($('expandedChart').querySelector('svg g[clip-path]').style.transform,/scaleX/);pointer($('expandedChart'),'pointerup',1,150);pointer($('expandedChart'),'pointerup',2,420);assert.equal(w.zoomRenders,1);assert.equal($('expandedChart').querySelector('svg g[clip-path]').style.transform,'');assert.equal(w.localStorage.getItem('j365_spa_events_v2'),raw);

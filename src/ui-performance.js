@@ -3,7 +3,7 @@
 let uiPerformanceContext=null;
 let uiChartsDirty=true,uiChartsLast=0;
 function requestUiCharts(events){if(typeof window!=='undefined'&&$('tab-trends').hidden){uiChartsDirty=true;return}return renderCharts(events)}
-function requestUiModelDetails(){if(typeof window==='undefined'||!$('tab-trends').hidden&&beta.open)return renderModelBeta()}
+function requestUiModelDetails(){if(typeof window==='undefined'||!beta.closest('.tab').hidden&&beta.open)return renderModelBeta()}
 function uiPerformanceRun(fn){
  if(uiPerformanceContext)return fn();
  uiPerformanceContext={values:new Map(),ids:new WeakMap(),nextId:0,raw:null,rows:null};
@@ -41,5 +41,5 @@ function setupUiPerformance(){
  renderModelBeta=uiPerformanceScope(renderModelBeta);renderActionGuidance=uiPerformanceScope(renderActionGuidance);
  render=uiPerformanceScope(render);calculate=uiPerformanceScope(calculate);
  const tab=setTab;setTab=function(...args){const result=tab(...args);if(args[0]==='trends'){if(uiChartsDirty||Date.now()-uiChartsLast>=60000)renderCharts(activeEvents());requestUiModelDetails()}return result};
- if(typeof window!=='undefined')beta.addEventListener('toggle',()=>{if(beta.open&&!$('tab-trends').hidden)renderModelBeta()});
+ if(typeof window!=='undefined')beta.addEventListener('toggle',()=>{if(beta.open&&!beta.closest('.tab').hidden)renderModelBeta()});
 }

@@ -213,7 +213,7 @@ function setupAppWorkflow(){
     const isSignIn=()=>!!signInTarget();
     const refreshLink=()=>{const target=signInTarget(),signIn=!!target;link.href=target||'#appConnectionSettings';signInLabel.hidden=!signIn;signInLabel.textContent=target==='/auth/start'?'Sign in with GitHub':'Open secure app';link.classList.toggle('is-sign-in',signIn);link.setAttribute('aria-label',signIn?$('syncState').textContent.trim()+' — '+(target==='/auth/start'?'sign in with GitHub':'open secure app to sign in'):'Open app and connection settings');link.title=signIn?(target==='/auth/start'?'Sign in with GitHub':'Open the secure app in a new tab. Records saved only on this address stay here.'):'App & connection';if(target&&target!=='/auth/start'){link.target='_blank';link.rel='noopener noreferrer';}else{link.removeAttribute('target');link.removeAttribute('rel');}};
     const guardSignIn=e=>{if(appHasUnsavedWork()){e.preventDefault();alert('Save or finish your unsaved work before signing in. Your entry has not been cleared.');}};
-    link.onclick=e=>{if(isSignIn()){guardSignIn(e);return;}e.preventDefault();setTab('maintenance');settings.open=true;settings.scrollIntoView?.({behavior:'smooth',block:'center'});};
+    link.onclick=e=>{if(isSignIn()){guardSignIn(e);return;}e.preventDefault();setTab(guestPage()?'maintenance':'settings');settings.open=true;settings.scrollIntoView?.({behavior:'smooth',block:'center'});};
     $('identity').addEventListener('click',e=>{if(e.target.closest('a[href="/auth/start"]'))guardSignIn(e);});
     new MutationObserver(refreshLink).observe($('syncState'),{childList:true,characterData:true,subtree:true});refreshLink();
     // Retire the independent startup escape hatch only once its replacement exists.

@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.83.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.84.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -278,7 +278,7 @@ function stageConfigField(key,value,base=config){const path=generalConfigPath(ke
 function applyGeneralPatch(value){let result=value;for(const [key,entry]of Object.entries(generalPatch))result=setConfigValue(result,generalConfigPath(key),desiredConfig(entry.value));return result}
 function applyPendingConfig(value){return applyGeneralPatch(applyProductPatch(applyServicePatch(value,servicePatch),productPatch))}
 function conflictId(scope,key){return scope+':'+key}
-function guardConfigField(scope,key,path,base,value,remote){const actual=configValue(remote,path),desired=desiredConfig(value),compatible=sameConfig(actual,desired)||base?.known&&sameConfig(actual,base);if(!compatible){const id=conflictId(scope,key);configConflicts[id]={scope,key,path,base:configClone(base??{known:false}),local:desired,remote:actual,detected_at:new Date().toISOString()};saveSyncQueues();renderConfigConflicts();throw Object.assign(Error('Settings conflict: open Service → Sync conflicts to choose which value to keep.'),{code:'CONFIG_CONFLICT'})}const previous=configConflicts[conflictId(scope,key)];if(previous&&!previous.resolved){previous.resolved='remote compatible';saveSyncQueues()}return actual}
+function guardConfigField(scope,key,path,base,value,remote){const actual=configValue(remote,path),desired=desiredConfig(value),compatible=sameConfig(actual,desired)||base?.known&&sameConfig(actual,base);if(!compatible){const id=conflictId(scope,key);configConflicts[id]={scope,key,path,base:configClone(base??{known:false}),local:desired,remote:actual,detected_at:new Date().toISOString()};saveSyncQueues();renderConfigConflicts();throw Object.assign(Error('Settings conflict: open Settings → Sync conflicts to choose which value to keep.'),{code:'CONFIG_CONFLICT'})}const previous=configConflicts[conflictId(scope,key)];if(previous&&!previous.resolved){previous.resolved='remote compatible';saveSyncQueues()}return actual}
 function acknowledgeConflict(scope,key){const c=configConflicts[conflictId(scope,key)];if(c&&!c.resolved){c.resolved='saved';saveSyncQueues()}}
 function renderConfigConflicts(){if(!document.querySelector||!$('configConflictList'))return;const active=Object.entries(configConflicts).filter(([,c])=>!c.resolved),summary=s=>!s?.known?'Previous value unknown':!s.exists?'Not set':typeof s.value==='object'?s.value?.name?`${s.value.name} · revision ${s.value.revision}`:JSON.stringify(s.value):String(s.value);
  $('configConflictList').innerHTML=active.length?active.map(([id,c])=>'<article><h3>'+esc(c.path.join(' / ').replaceAll('_',' '))+'</h3><p>Your pending value: '+esc(summary(c.local))+'<br>Saved on the other device: '+esc(summary(c.remote))+'</p><button type="button" class="secondary" data-conflict-choice="local" data-conflict-id="'+esc(id)+'">Keep my change</button> <button type="button" class="secondary" data-conflict-choice="remote" data-conflict-id="'+esc(id)+'">Use synced value</button></article>').join(''):'<p>No unresolved settings conflicts.</p>';
@@ -291,11 +291,11 @@ async function resolveConfigConflict(id,choice){const c=configConflicts[id];if(!
  if(c.scope==='product'){if(choice==='remote')delete productPatch.profiles[c.key];else{const profile={...c.local.value,revision:(c.remote.value?.revision??0)+1,updated_at:new Date().toISOString()};productPatch.profiles[c.key]={profile,base_revision:c.remote.value?.revision??0,base_profile:c.remote}}persistProductPatch()}
  c.resolved=choice==='local'?'kept local':'used remote';c.resolved_at=new Date().toISOString();saveSyncQueues();config=applyPendingConfig(setConfigValue(config,c.path,c.remote));writeConfigState(config,configPending);render();if(session){if(configPending)await syncConfig();if(hasServicePatch())await syncServiceSettings();if(hasProductPatch())await syncProductLibrary()}renderConfigConflicts();
 }
-function setupConfigConflicts(){if(!document.querySelector)return;const panel=document.createElement('details');panel.id='configConflictPanel';panel.className='calcbox';panel.innerHTML='<summary>Sync conflicts</summary><p class="help">Both values are preserved here. Nothing overwrites the other device until you choose. Keeping your change rebases it onto the saved version; a further competing change will ask again.</p><div id="configConflictList"></div>';$('tab-maintenance').appendChild(panel);panel.addEventListener('click',e=>{const b=e.target.closest('[data-conflict-choice]');if(b)resolveConfigConflict(b.dataset.conflictId,b.dataset.conflictChoice)});const shortcut=document.createElement('button');shortcut.id='configConflictShortcut';shortcut.type='button';shortcut.className='secondary';shortcut.textContent='Resolve sync conflict';shortcut.hidden=true;shortcut.onclick=()=>{setTab('maintenance');panel.open=true;panel.scrollIntoView?.({behavior:'smooth',block:'start'})};$('headerMaintenance').appendChild(shortcut);const before=render;render=function(){before();renderConfigConflicts()};renderConfigConflicts();}
+function setupConfigConflicts(){if(!document.querySelector)return;const panel=document.createElement('details');panel.id='configConflictPanel';panel.className='calcbox';panel.innerHTML='<summary>Sync conflicts</summary><p class="help">Both values are preserved here. Nothing overwrites the other device until you choose. Keeping your change rebases it onto the saved version; a further competing change will ask again.</p><div id="configConflictList"></div>';$('tab-maintenance').appendChild(panel);panel.addEventListener('click',e=>{const b=e.target.closest('[data-conflict-choice]');if(b)resolveConfigConflict(b.dataset.conflictId,b.dataset.conflictChoice)});const shortcut=document.createElement('button');shortcut.id='configConflictShortcut';shortcut.type='button';shortcut.className='secondary';shortcut.textContent='Resolve sync conflict';shortcut.hidden=true;shortcut.onclick=()=>{setTab('settings');panel.open=true;panel.scrollIntoView?.({behavior:'smooth',block:'start'})};$('headerMaintenance').appendChild(shortcut);const before=render;render=function(){before();renderConfigConflicts()};renderConfigConflicts();}
 async function syncConfig(retry=true){if(generalSyncing)return generalSyncing;if(!session||!config)return false;if(configPending&&!Object.keys(generalPatch).length)stageConfigField('current_fill_cycle_id',config.current_fill_cycle_id??null,configBaseline);if(!Object.keys(generalPatch).length)return true;
  generalSyncing=(async()=>{try{let attempts=0,sha;while(Object.keys(generalPatch).length&&attempts++<(retry?3:1)){const sent=configClone(generalPatch),remote=await api('/api/config');let candidate=remote.config;for(const [key,entry]of Object.entries(sent)){const path=generalConfigPath(key);guardConfigField('general',key,path,entry.base,entry.value,remote.config);candidate=setConfigValue(candidate,path,desiredConfig(entry.value))}checkProductConfigSize(candidate);try{sha=sameConfig(candidate,remote.config)?remote.sha:(await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify({sha:remote.sha,config:candidate})})).sha}catch(e){if(e.status===409&&attempts<3&&retry)continue;throw e}
  for(const [key,entry]of Object.entries(sent)){if(sameConfig(generalPatch[key]?.value,entry.value))delete generalPatch[key];else if(generalPatch[key])generalPatch[key].base=desiredConfig(entry.value);acknowledgeConflict('general',key)}configBaseline=configClone(candidate);configPending=Object.keys(generalPatch).length>0;saveSyncQueues();config=applyPendingConfig(candidate);writeConfigState(config,configPending)}return configPending?false:sha||true;
- }catch(e){configPending=Object.keys(generalPatch).length>0;saveSyncQueues();writeConfigState(config,configPending);$('syncState').textContent=e.code==='CONFIG_CONFLICT'?'Settings conflict · open Service':'Sync pending';$('syncState').className='warn';console.error(e);return false}finally{generalSyncing=null}})();return generalSyncing;
+ }catch(e){configPending=Object.keys(generalPatch).length>0;saveSyncQueues();writeConfigState(config,configPending);$('syncState').textContent=e.code==='CONFIG_CONFLICT'?'Settings conflict · open Settings':'Sync pending';$('syncState').className='warn';console.error(e);return false}finally{generalSyncing=null}})();return generalSyncing;
 }
 // Resolve new entries explicitly; never apply this choice cache to old records.
 const parseSpaTime=value=>SpaTime.parse(value),compareSpa=(a,b)=>SpaTime.compare(a,b),spaEntryChoices=new Map();
@@ -488,11 +488,11 @@ async function syncProductLibrary(){
  for(const [role,value]of Object.entries(sent.defaults))guardConfigField('default',role,['product_defaults',role],sent.default_bases?.[role]??{known:false},value,remote.config);const candidate=checkProductConfigSize(applyProductPatch(remote.config,sent));try{await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify({sha:remote.sha,config:candidate})})}catch(e){if(e.status===409&&attempts<3)continue;throw e}
  for(const [id,entry]of Object.entries(sent.profiles)){if(JSON.stringify(productPatch.profiles[id])===JSON.stringify(entry))delete productPatch.profiles[id];else if(productPatch.profiles[id]){productPatch.profiles[id].base_revision=entry.profile.revision;productPatch.profiles[id].base_profile=desiredConfig(entry.profile)}acknowledgeConflict('product',id)}for(const [role,id]of Object.entries(sent.defaults))if(productPatch.defaults[role]===id){delete productPatch.defaults[role];delete productPatch.default_bases[role];acknowledgeConflict('default',role)}else if(productPatch.defaults[role]!=null)productPatch.default_bases[role]=desiredConfig(id);persistProductPatch();configBaseline=configClone(candidate);config=applyPendingConfig(candidate);writeConfigState(config,configPending)}
  render();productStatus(hasProductPatch()?'Saved on this device · sync pending':'Product library saved and synced');return !hasProductPatch();
- }catch(e){productStatus('Saved on this device · sync pending. '+e.message);$('syncState').textContent=e.code==='CONFIG_CONFLICT'?'Settings conflict · open Service':'Sync pending';$('syncState').className='warn';console.error(e);return false}finally{productSyncing=null}})();return productSyncing;
+ }catch(e){productStatus('Saved on this device · sync pending. '+e.message);$('syncState').textContent=e.code==='CONFIG_CONFLICT'?'Settings conflict · open Settings':'Sync pending';$('syncState').className='warn';console.error(e);return false}finally{productSyncing=null}})();return productSyncing;
 }
 function openProductEditor(id=null,copy=false){const original=id?profileById(id):null,p=original??{name:'',manufacturer:'',family:'hypochlorite',form:'liquid'};productEditorId=original&&!original.legacy_reference&&!copy?p.id:null;productEditorRevision=productEditorId?p.revision:0;productEditorOriginal=productEditorId?configClone(p):null;productEditorDirty=false;
  for(const [key,value]of Object.entries({productName:p.legacy_reference?p.name:copy?p.name+' (copy)':p.name,productManufacturer:p.manufacturer??'',productFamily:p.family,productForm:p.form,productConcentration:p.concentration?.value??'',productBasis:p.concentration?.basis==='legacy'?'active_mass_percent':p.concentration?.basis??'active_mass_percent',productDensityMode:p.density?.mode==='ratio'?'ratio':p.density?.unit??'g/mL',productDensity:p.density?.value??'',productMass:p.density?.mass??'',productMassUnit:p.density?.mass_unit??'grams',productVolume:p.density?.volume??'',productVolumeUnit:p.density?.volume_unit??'tsp',productSource:p.legacy_reference?'':p.source??'',productSourceUrl:p.source_url??'',productNotes:p.notes??''}))$(key).value=value;
- $('productArchived').checked=p.archived===true;$('productEditor').hidden=false;$('productLibrary').open=true;setTab('maintenance');$('productEditor').scrollIntoView?.({behavior:'smooth',block:'nearest'});productStatus(p.legacy_reference?'Copying an existing reference into a new product. Confirm label strength, concentration basis and density before using calculations.':'');updateProductEditor();
+ $('productArchived').checked=p.archived===true;$('productEditor').hidden=false;$('productLibrary').open=true;setTab('settings');$('productEditor').scrollIntoView?.({behavior:'smooth',block:'nearest'});productStatus(p.legacy_reference?'Copying an existing reference into a new product. Confirm label strength, concentration basis and density before using calculations.':'');updateProductEditor();
 }
 function updateProductEditor(){const family=$('productFamily').value;$('productBasis').querySelectorAll('option').forEach(o=>o.disabled=family!=='hypochlorite'&&o.value!=='active_mass_percent');if(family!=='hypochlorite')$('productBasis').value='active_mass_percent';$('productRatioFields').hidden=$('productDensityMode').value!=='ratio';$('productDensityField').hidden=$('productDensityMode').value==='ratio';$('productSaveHint').textContent=family==='hydrochloric'?'Jacuzzi advises against muriatic acid for this spa. This entry is log-only; calculators and projections will not assume its effect.':family==='other'?'This product can be logged; no chemical effects are assumed.':'Missing concentration or density restricts the affected calculation. Solid density must describe loose product volume, not crystal density. Use Other for blends, anhydrous dichlor or unlisted formulations.'}
 async function saveProductEditor(){try{
@@ -553,7 +553,7 @@ async function syncServiceSettings(){
  serviceSyncing=(async()=>{try{let attempts=0;while(hasServicePatch()&&attempts++<3){const sent=JSON.parse(JSON.stringify(servicePatch)),remote=await api('/api/config');for(const group of ['intervals','labels'])for(const [key,value]of Object.entries(sent[group]))guardConfigField('service',group+'/'+key,['maintenance',group==='intervals'?'reminder_intervals_days':'filter_set_labels',key],sent.bases?.[group]?.[key]??{known:false},value,remote.config);const candidate=applyServicePatch(remote.config,sent);try{await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify({sha:remote.sha,config:candidate})})}catch(e){if(e.status===409&&attempts<3)continue;throw e}
  for(const group of ['intervals','labels'])for(const [key,value]of Object.entries(sent[group]))if(servicePatch[group][key]===value){delete servicePatch[group][key];delete servicePatch.bases[group][key];acknowledgeConflict('service',group+'/'+key)}else if(servicePatch[group][key]!=null)servicePatch.bases[group][key]=desiredConfig(value);persistServicePatch();configBaseline=configClone(candidate);config=applyPendingConfig(candidate);writeConfigState(config,configPending)}
  render();serviceSettingsStatus(hasServicePatch()?'Saved on this device · sync pending':'Service settings saved and synced');return !hasServicePatch();
- }catch(e){serviceSettingsStatus('Saved on this device · sync pending');$('syncState').textContent=e.code==='CONFIG_CONFLICT'?'Settings conflict · open Service':'Sync pending';$('syncState').className='warn';console.error(e);return false}finally{serviceSyncing=null}})();return serviceSyncing;
+ }catch(e){serviceSettingsStatus('Saved on this device · sync pending');$('syncState').textContent=e.code==='CONFIG_CONFLICT'?'Settings conflict · open Settings':'Sync pending';$('syncState').className='warn';console.error(e);return false}finally{serviceSyncing=null}})();return serviceSyncing;
 }
 async function saveServiceSettings(){
  const patch={intervals:{},labels:{}};
@@ -563,7 +563,7 @@ async function saveServiceSettings(){
 }
 function setupServiceSettings(){
  if(!document.querySelector)return;const panel=document.createElement('details');panel.id='serviceSettings';panel.className='calcbox';panel.innerHTML='<summary>Service intervals &amp; filter names</summary><p class="help">Intervals are in days: 30 ≈ monthly; 60 ≈ every two months. Due dates use the latest logged activity. Settings save on this device and sync privately with your account.</p><div class="two">'+SERVICE_TASKS.map(([,name,key])=>'<div><label for="serviceDays-'+key+'">'+esc(name)+' · days</label><input id="serviceDays-'+key+'" type="number" min="1" max="3650" step="1" required></div>').join('')+'</div><div class="two">'+['A','B'].map(set=>'<div><label for="serviceFilter-'+set+'">Filter '+set+' name</label><input id="serviceFilter-'+set+'" maxlength="80" required></div>').join('')+'</div><p class="help">A and B remain permanent filter identifiers, so renaming does not change past service records. Changeout / swap also counts a logged filter replacement.</p><button type="button" class="secondary" id="saveServiceSettings">Save service settings</button><p id="serviceSettingsStatus" class="help" role="status"></p>';$('tab-maintenance').appendChild(panel);panel.addEventListener('input',()=>{serviceSettingsDirty=true});$('saveServiceSettings').onclick=saveServiceSettings;
- const shortcut=document.createElement('button');shortcut.type='button';shortcut.className='secondary';shortcut.textContent='Edit intervals';shortcut.onclick=()=>{setTab('maintenance');panel.open=true;panel.scrollIntoView?.({behavior:'smooth',block:'start'})};$('headerMaintenance').appendChild(shortcut);renderServiceSettings();
+ const shortcut=document.createElement('button');shortcut.type='button';shortcut.className='secondary';shortcut.textContent='Edit intervals';shortcut.onclick=()=>{setTab('settings');panel.open=true;panel.scrollIntoView?.({behavior:'smooth',block:'start'})};$('headerMaintenance').appendChild(shortcut);renderServiceSettings();
  const previous=render;render=function(){previous();renderServiceSettings()};
 }
 function renderExtras(){const all=activeEvents().sort((a,b)=>compareSpa(b,a)),fill=all.find(e=>e.type==='water_change'&&e.full&&compareSpa(e,localNow())<=0),fillId=fill?.new_fill_cycle_id??config?.current_fill_cycle_id,current=all.filter(e=>fillId&&e.fill_cycle_id===fillId),latest=current.find(e=>e.type==='chemistry');$('fillSummary').innerHTML=`<p>${fill?'Filled '+esc(fill.timestamp.replace('T',' '))+' · '+daysSince(fill.timestamp)+' days old':'Refill date not loaded / recorded'}</p><p>${latest?'Latest chemistry: '+esc(label(latest))+' ('+esc(latest.timestamp.replace('T',' '))+')':'No chemistry recorded for this fill.'}</p>`;const tasks=SERVICE_TASKS;$('maintenanceDue').innerHTML=tasks.map(([activity,name,key,fallback])=>{const last=serviceLast(activity,all),interval=serviceInterval(key,fallback),left=last?interval-daysSince(last.timestamp):null;return `<p>${esc(serviceTaskName(activity,name,all))}: ${last?esc(last.timestamp.slice(0,10))+' · '+(left<0?Math.abs(left)+' days overdue':left===0?'due today':'due in '+left+' days'):'not recorded / loaded'} (${interval}-day interval)</p>`}).join('');requestUiCharts(all);renderBackup()}
@@ -1666,7 +1666,7 @@ function setupChartBoundsUI(){
  $('saveChartBounds').onclick=()=>{upper.setCustomValidity(Number(upper.value)>Number(lower.value)?'':'Upper alert must exceed lower alert');for(const input of [lower,upper])if(!input.checkValidity()){input.reportValidity();return}if(select.value==='ph'){const lo=$('chartPreferredLower'),hi=$('chartPreferredUpper');hi.setCustomValidity(Number(hi.value)>Number(lo.value)?'':'Preferred upper must exceed preferred lower');for(const input of [lo,hi])if(!input.checkValidity()){input.reportValidity();return}localStorage.setItem('j365_ph_preferred_lower',lo.value);localStorage.setItem('j365_ph_preferred_upper',hi.value)}const b=CHART_BOUNDS[select.value];for(const [editor,id] of [[lower,b.ids[0]],[upper,b.ids[1]]]){$(id).value=editor.value;localStorage.setItem(storageKey(id),editor.value)}renderCharts(activeEvents());if(chartViewer.open)updateExpandedChart();status.textContent='Bounds saved'};load();
 }
 setupChartBoundsUI();
-function openChartBoundEditor(key,field){if(!CHART_BOUNDS[key])return;if(chartViewer.open)chartViewer.close();setTab('trends');const box=$('chartBoundsSettings');box.open=true;$('chartBoundsParameter').value=key;$('chartBoundsParameter').dispatchEvent(new Event('change'));box.scrollIntoView?.({behavior:'smooth',block:'center'});$(field==='upper'?'chartBoundUpper':field==='target'?'fcTarget':field==='preferred'?'chartPreferredLower':'chartBoundLower').focus({preventScroll:true})}
+function openChartBoundEditor(key,field){if(!CHART_BOUNDS[key])return;if(chartViewer.open)chartViewer.close();setTab(guestPage()?'trends':'settings');const box=$('chartBoundsSettings');box.open=true;$('chartBoundsParameter').value=key;$('chartBoundsParameter').dispatchEvent(new Event('change'));box.scrollIntoView?.({behavior:'smooth',block:'center'});$(field==='upper'?'chartBoundUpper':field==='target'?'fcTarget':field==='preferred'?'chartPreferredLower':'chartBoundLower').focus({preventScroll:true})}
 for(const container of [$('trendCharts'),$('expandedChart')])container.addEventListener('click',e=>{const button=e.target.closest('[data-edit-chart-bound]');if(button)openChartBoundEditor(button.dataset.editChartBound,button.dataset.boundField)});
 for(const guide of document.querySelectorAll('p.help'))if(guide.textContent.startsWith('Green: measured history.'))guide.textContent='Samples, calculated history and model estimates are shown separately. Open the chart key for symbols; tap a limit to edit it.';
 const activityText=$('trendActivity').closest?.('label')?.lastChild;if(activityText?.nodeType===3)activityText.textContent='Show soaks';
@@ -2424,6 +2424,117 @@ function setupTrendScreen(){
   `;
   document.head.append(style);
 }
+// Move existing owner controls, preserving input values, drafts and listeners.
+function setupServiceDashboard(){
+  if(typeof window==='undefined'||!document.querySelector||guestPage())return;
+  const service=$('tab-maintenance'),form=$('maintenanceForm');
+  const settings=document.createElement('section');
+  settings.className='tab panel';settings.id='tab-settings';settings.hidden=true;
+  service.after(settings);
+  settings.innerHTML='<h2>Settings</h2>';
+  const gear=document.createElement('button');
+  gear.type='button';gear.id='openSettings';gear.textContent='⚙';
+  gear.setAttribute('aria-label','Settings');gear.setAttribute('aria-controls',settings.id);
+  document.querySelector('.status').append(gear);
+  gear.onclick=()=>{setTab('settings');window.scrollTo?.({top:0});};
+  const serviceIcon=document.querySelector('[data-tab="maintenance"] .nav-icon');
+  if(serviceIcon)serviceIcon.textContent='✓';
+  const group=(title,...controls)=>{
+    const heading=document.createElement('h3');heading.textContent=title;
+    settings.append(heading,...controls.filter(Boolean));
+  };
+  beta.id='advancedModelSettings';
+  const backup=$('syncNow').closest('details');
+  const older=document.createElement('button');older.type='button';older.className='secondary';
+  older.textContent='Backup & older records';
+  backup.before(older);
+  older.onclick=()=>{setTab('settings');backup.open=true;backup.scrollIntoView?.({block:'start'});};
+  settings.append($('configConflictPanel'));
+  group('Water care',$('chartBoundsSettings'),$('productLibrary'),$('serviceSettings'));
+  group('Spa & refill',$('sourceWaterSettings'),$('refillSettings'));
+  group('Forecasts',$('trendActivity').closest('details'),$('forecastPerformanceSummary'),beta);
+  group('Access & data',$('guestManagement'),$('appConnectionSettings'),backup);
+
+  const board=document.createElement('section');board.id='serviceBoard';service.prepend(board);
+  const heading=document.createElement('h3');heading.textContent='Log service';form.before(heading);
+  const activities=new Map(SERVICE_TASKS.map(([id,title])=>[id,title]));
+  function refreshBoard(){
+    const events=activeEvents(),installed=serviceLast('filter_swap',events);
+    const installedLabel=installed?.filter_set&&installed.filter_set!=='Unknown'?filterDisplayName(installed.filter_set):'Not recorded';
+    const items=SERVICE_TASKS.map(([id,name,key,fallback])=>{
+      const last=serviceLast(id,events);
+      return {id,name,last,left:last?serviceInterval(key,fallback)-daysSince(last.timestamp):null};
+    }).sort((a,b)=>(a.left??Infinity)-(b.left??Infinity));
+    const row=({id,name,left,last})=>{
+      const due=left===null?'Not recorded':left<0?-left+'d overdue':left===0?'Due today':'In '+left+'d';
+      const date=last?'<small>'+((id==='filter_rinse'&&last.activity!=='filter_rinse')?'Since '+(last.activity==='filter_clean'?'clean':'install'):'Last')+' · '+esc(last.timestamp.slice(0,10))+'</small>':'';
+      return '<button type="button" data-service-log="'+id+'"><span>'+esc(name)+date+'</span><span class="'+(left!==null&&left<=0?'service-due':'')+'">'+due+' ›</span></button>';
+    };
+    const recent=events.filter(e=>['maintenance','water_change','water_top_off'].includes(e.type)&&compareSpa(e,localNow())<=0).sort(timelineOrder).reverse().slice(0,5);
+    board.innerHTML='<div class="service-title"><h2>Service</h2><button type="button" class="secondary" data-log-other>Log service</button></div>'+
+      '<p class="help">Installed · <strong>'+esc(installedLabel)+'</strong></p>'+
+      '<div class="service-tasks">'+items.map(row).join('')+'</div>'+
+      '<details><summary>Recent service</summary>'+(recent.map(e=>'<p class="help">'+esc(e.timestamp.slice(0,10))+' · '+esc(activities.get(e.activity)||label(e))+(e.filter_set?' · '+esc(filterDisplayName(e.filter_set)):'')+'</p>').join('')||'<p>No service recorded.</p>')+'</details>';
+  }
+  let quickSelection=null;
+  function openLog(activity){
+    setTab('maintenance');
+    const state=appWorkflowState,select=$('maintenanceActivity');
+    const signature=state.signature(form);
+    const hasDraft=(signature!==state.baselines.get(form)&&signature!==quickSelection)||state.dateDirty.has(form);
+    if(activity&&!hasDraft){
+      select.value=activity;
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+      const installed=serviceLast('filter_swap',activeEvents())?.filter_set;
+      if(activity==='filter_rinse'&&installed&&[...$('filterSet').options].some(o=>o.value===installed))$('filterSet').value=installed;
+      quickSelection=state.signature(form);
+      heading.textContent='Log service';
+    }else if(activity&&select.value!==activity){
+      heading.textContent='Finish your current service entry first';
+    }
+    form.scrollIntoView?.({block:'start'});select.focus({preventScroll:true});
+  }
+  form.addEventListener('reset',()=>{quickSelection=null;heading.textContent='Log service';});
+  board.onclick=e=>{
+    const button=e.target.closest('button');
+    if(button)openLog(button.dataset.serviceLog);
+  };
+  const headerLog=$('headerMaintenance').querySelector('button');
+  if(headerLog)headerLog.onclick=()=>openLog();
+  const previousRender=render;
+  render=function(...args){const result=previousRender(...args);if(!service.hidden)refreshBoard();return result;};
+  const previousTab=setTab;
+  setTab=function(tab,...args){
+    const result=previousTab(tab,...args);
+    gear.setAttribute('aria-pressed',String(tab==='settings'));
+    if(tab==='maintenance')refreshBoard();
+    if(tab==='settings')requestUiModelDetails();
+    return result;
+  };
+  const style=document.createElement('style');
+  style.textContent=`
+  #openSettings{width:42px;min-width:42px;min-height:44px;padding:0;margin:0;background:transparent;color:#aadae1;font:24px system-ui;border:none}
+  #openSettings[aria-pressed=true]{color:#87efd4;background:#20443f}
+  .app-ui .tabs button[data-tab="maintenance"].active{background:#214940!important;color:#a5f2dc!important}
+  #tab-settings #configConflictPanel:not(:has(#configConflictList button)){display:none}
+  body.app-ui>.status:has(#openSettings){gap:3px;max-width:none}
+  #tab-settings>h2,.service-title h2{margin:0}
+  #tab-settings>h3{margin:22px 0 5px;font-size:13px;color:#9fe1d2}
+  #tab-settings>details,#serviceBoard>details{border:0;border-bottom:1px solid #304550;border-radius:0;background:none;margin:0;padding:4px 0}
+  #tab-settings>details>summary,#serviceBoard summary{padding:12px 0;line-height:1.4;font-size:15px}
+  #tab-settings>details[open]{padding-bottom:16px}
+  .service-title,.service-tasks button{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .service-title button{width:auto;font-size:14px;min-height:44px}
+  .service-tasks{border:1px solid #305061;border-radius:14px;overflow:hidden}
+  .service-tasks button{background:#10212c;color:#e0edf1;border:0;border-radius:0;width:100%;margin:0;padding:10px 12px;min-height:52px;text-align:left;font-size:14px}
+  .service-tasks button+button{border-top:1px solid #294450}
+  .service-tasks small{display:block;color:#a3bac6;font-weight:400;margin-top:3px}
+  .service-tasks button span+span{color:#91dfcd;font-size:12px;white-space:nowrap}
+  .service-tasks button span.service-due{color:#ffd490}
+  #maintenanceForm{scroll-margin-top:12px}
+  `;
+  document.head.append(style);
+}
 // Interaction layer only: no chemistry/model/storage-schema changes.
 let appWorkflowState=null;
 let sharedAerationControls=null,attachRefillAeration=null;
@@ -2639,7 +2750,7 @@ function setupAppWorkflow(){
     const isSignIn=()=>!!signInTarget();
     const refreshLink=()=>{const target=signInTarget(),signIn=!!target;link.href=target||'#appConnectionSettings';signInLabel.hidden=!signIn;signInLabel.textContent=target==='/auth/start'?'Sign in with GitHub':'Open secure app';link.classList.toggle('is-sign-in',signIn);link.setAttribute('aria-label',signIn?$('syncState').textContent.trim()+' — '+(target==='/auth/start'?'sign in with GitHub':'open secure app to sign in'):'Open app and connection settings');link.title=signIn?(target==='/auth/start'?'Sign in with GitHub':'Open the secure app in a new tab. Records saved only on this address stay here.'):'App & connection';if(target&&target!=='/auth/start'){link.target='_blank';link.rel='noopener noreferrer';}else{link.removeAttribute('target');link.removeAttribute('rel');}};
     const guardSignIn=e=>{if(appHasUnsavedWork()){e.preventDefault();alert('Save or finish your unsaved work before signing in. Your entry has not been cleared.');}};
-    link.onclick=e=>{if(isSignIn()){guardSignIn(e);return;}e.preventDefault();setTab('maintenance');settings.open=true;settings.scrollIntoView?.({behavior:'smooth',block:'center'});};
+    link.onclick=e=>{if(isSignIn()){guardSignIn(e);return;}e.preventDefault();setTab(guestPage()?'maintenance':'settings');settings.open=true;settings.scrollIntoView?.({behavior:'smooth',block:'center'});};
     $('identity').addEventListener('click',e=>{if(e.target.closest('a[href="/auth/start"]'))guardSignIn(e);});
     new MutationObserver(refreshLink).observe($('syncState'),{childList:true,characterData:true,subtree:true});refreshLink();
     // Retire the independent startup escape hatch only once its replacement exists.
@@ -4575,7 +4686,7 @@ setupPredictionLearning();
 let uiPerformanceContext=null;
 let uiChartsDirty=true,uiChartsLast=0;
 function requestUiCharts(events){if(typeof window!=='undefined'&&$('tab-trends').hidden){uiChartsDirty=true;return}return renderCharts(events)}
-function requestUiModelDetails(){if(typeof window==='undefined'||!$('tab-trends').hidden&&beta.open)return renderModelBeta()}
+function requestUiModelDetails(){if(typeof window==='undefined'||!beta.closest('.tab').hidden&&beta.open)return renderModelBeta()}
 function uiPerformanceRun(fn){
  if(uiPerformanceContext)return fn();
  uiPerformanceContext={values:new Map(),ids:new WeakMap(),nextId:0,raw:null,rows:null};
@@ -4613,7 +4724,7 @@ function setupUiPerformance(){
  renderModelBeta=uiPerformanceScope(renderModelBeta);renderActionGuidance=uiPerformanceScope(renderActionGuidance);
  render=uiPerformanceScope(render);calculate=uiPerformanceScope(calculate);
  const tab=setTab;setTab=function(...args){const result=tab(...args);if(args[0]==='trends'){if(uiChartsDirty||Date.now()-uiChartsLast>=60000)renderCharts(activeEvents());requestUiModelDetails()}return result};
- if(typeof window!=='undefined')beta.addEventListener('toggle',()=>{if(beta.open&&!$('tab-trends').hidden)renderModelBeta()});
+ if(typeof window!=='undefined')beta.addEventListener('toggle',()=>{if(beta.open&&!beta.closest('.tab').hidden)renderModelBeta()});
 }
 // Keyboard layout only. Never stage, submit, save, convert or reset field values.
 function mobileEditableField(node){return !!node?.matches?.('textarea,input:not([type]),input[type="text"],input[type="number"],input[type="email"],input[type="tel"],input[type="url"],input[type="search"],input[type="password"]')&&!node.disabled&&!node.readOnly}
@@ -4693,6 +4804,7 @@ setupForecastUsability();
 setupWaterEntryTasks();
 setupWaterDashboard();
 setupOwnerReconnectUi();
+setupServiceDashboard();
 render=uiPerformanceScope(render);
 updateExpandedChart=uiPerformanceScope(updateExpandedChart);
 openExpandedChart=uiPerformanceScope(openExpandedChart);

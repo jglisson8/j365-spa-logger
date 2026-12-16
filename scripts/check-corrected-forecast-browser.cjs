@@ -13,7 +13,8 @@ const corrected={...structuredClone(original),id:'qa-timestamp-corrected-test',t
   for(const r of await verify()){assert.equal(r.rows,1);assert.equal(r.origin,'timestamp_recalculated');assert.equal(r.learning,1);assert.ok(Number.isFinite(r.current));}
   await page.locator('[data-tab="trends"]').tap();
   for(const key of ['fc_ppm','ph','ta_ppm']){await page.locator('[data-expand-chart="'+key+'"]').tap();const svg=page.locator('#expandedChart svg');await svg.waitFor({state:'visible'});assert.doesNotMatch(await svg.evaluate(n=>n.outerHTML),/NaN|undefined|Infinity/);await svg.tap();await page.locator('#closeChart').tap();}
-  await page.evaluate(()=>{beta.open=true;renderForecastChecks(activeEvents());});
+  await page.locator('#openSettings').tap();
+  await page.locator('#advancedModelSettings > summary').tap();
   const note=page.locator('#correctedForecastChecks');await note.waitFor({state:'visible'});assert.match(await note.textContent(),/FC 1.*pH 1.*TA 1/);assert.match(await note.textContent(),/not the original forecasts/);
   await note.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'artifacts/browser',name+'-timestamp-corrected-forecast-checks.png')});
   await page.reload();for(const r of await verify())assert.equal(r.learning,1);

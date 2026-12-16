@@ -133,7 +133,7 @@ const originalHistory=JSON.stringify(betaHistory);
 w.betaHistory=betaHistory;
 w.localStorage.setItem('j365_spa_events_v2',originalHistory);w.eval('render();renderCharts(activeEvents())');
 assert.ok(d.querySelectorAll('#trendCharts svg').length>=3);assert.ok(d.querySelectorAll('#trendCharts circle').length>0);assert.ok($('trendCharts').innerHTML.includes('pH &gt;8'));
-$('trendWindow').value='fill';w.eval('renderCharts(betaHistory)');assert.equal(d.querySelector('[data-chart-trend="daily"]'),null);assert.equal(d.querySelector('[data-chart-trend="decay"]'),null);assert.equal(d.querySelector('#tab-trends details.calcbox').open,false);
+$('trendWindow').value='fill';w.eval('renderCharts(betaHistory)');assert.equal(d.querySelector('[data-chart-trend="daily"]'),null);assert.equal(d.querySelector('[data-chart-trend="decay"]'),null);assert.equal(d.querySelector('#tab-settings #advancedModelSettings').open,false);
 $('trendCharts').querySelector('[data-expand-chart="fc_ppm"]').click();assert.equal($('chartViewer').open,true);assert.ok($('expandedChart').querySelector('svg'));
 assert.ok(Date.parse($('chartEnd').value)>Date.now()+2.99*86400000);
 const curve=w.eval("projectionSvg({model:{k:0.1},points:[{t:1000,v:4},{t:3601000,v:6}],horizon:7201000,status:'test'},e=>Date.parse(e.timestamp),v=>v,9999999)");

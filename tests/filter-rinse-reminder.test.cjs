@@ -13,6 +13,27 @@ const install=event('jacuzzi-install','filter_replace','B','2026-11-07T16:00');
 try{
  w.rows=[rinse,clean,install];const original=JSON.stringify(w.rows);
  run('write(rows);render()');
+ const d=w.document,byId=id=>d.getElementById(id);
+ assert.ok(byId('openSettings'),'owner settings gear');
+ byId('openSettings').click();
+ assert.equal(byId('tab-settings').hidden,false);
+ for(const id of ['productLibrary','chartBoundsSettings','serviceSettings','guestManagement','sourceWaterSettings','forecastPerformanceSummary','appConnectionSettings','refillSettings','syncNow']){
+   assert.ok(byId('tab-settings').contains(byId(id)),id);
+   assert.equal(d.querySelectorAll('#'+id).length,1);
+ }
+ d.querySelector('[data-tab="maintenance"]').click();
+ assert.equal(d.querySelectorAll('#serviceBoard [data-service-log]').length,6);
+ assert.match(byId('serviceBoard').textContent,/Jacuzzi Filter/);
+ d.querySelector('#serviceBoard [data-service-log="filter_rinse"]').click();
+ assert.equal(byId('maintenanceActivity').value,'filter_rinse');
+ assert.equal(byId('filterSet').value,'B');
+ d.querySelector('[data-service-log="uv_bulb_replace"]').click();
+ assert.equal(byId('maintenanceActivity').value,'uv_bulb_replace');
+ byId('maintenanceNotes').value='Keep this draft';
+ d.querySelector('[data-service-log="filter_clean"]').click();
+ assert.equal(byId('maintenanceActivity').value,'uv_bulb_replace');
+ assert.equal(byId('maintenanceNotes').value,'Keep this draft');
+ assert.equal(run('JSON.stringify(read())'),original,'Opening a reminder must not log service');
  assert.match(w.document.getElementById('nextService').textContent,/Filter rinse \(Jacuzzi Filter\).*in 25 days/);
  assert.match(w.document.getElementById('maintenanceDue').textContent,/Filter rinse \(Jacuzzi Filter\): 2026-11-07 · due in 25 days/);
  assert.equal(run("serviceLast('filter_rinse',rows).id"),install.id);
