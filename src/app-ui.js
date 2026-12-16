@@ -4,11 +4,11 @@ function chartUiScalePreference(key) {
 }
 function chartUiScale(key,data,limits) {
   const p=chartUiScalePreference(key),finite=data.filter(Number.isFinite),fallback=limits.filter(Number.isFinite);
-  if(key==='ph'&&p.mode==='auto')return {bottom:7,top:8,step:.2,minor:.1,mode:p.mode,labelDecimals:1};
-  let values=p.mode==='limits'?[...finite,...fallback]:finite.length?finite:fallback;
+  if(key==='ph'&&p.mode!=='custom'&&[...finite,...fallback].every(v=>v>=7&&v<=8))return {bottom:7,top:8,step:.2,minor:.1,mode:p.mode,labelDecimals:1};
+  const values=[...finite,...fallback];
   let lo=Math.min(...values),hi=Math.max(...values),floor=key==='ph'?.1:key==='fc_ppm'?.2:5;
   if(!Number.isFinite(lo)||!Number.isFinite(hi)){lo=0;hi=1;}
-  const pad=Math.max((hi-lo)*.12,floor);lo=Math.max(0,lo-pad);hi+=pad;
+  const pad=Math.max((hi-lo)*.04,floor*.5);lo=Math.max(0,lo-pad);hi+=pad;
   if(p.mode==='custom'&&Number.isFinite(p.min)&&Number.isFinite(p.max)&&p.min>=0&&p.max>p.min){lo=p.min;hi=p.max;}
   const raw=(hi-lo)/5,power=10**Math.floor(Math.log10(Math.max(raw,.000001))),steps=key==='ph'?[1,2,5,10]:[1,2,2.5,5,10],step=Math.max(floor,steps.map(n=>n*power).find(n=>n>=raw)||10*power);
   const custom=p.mode==='custom'&&Number.isFinite(p.min)&&Number.isFinite(p.max)&&p.min>=0&&p.max>p.min;
@@ -18,11 +18,11 @@ function chartUiScale(key,data,limits) {
 }
 function chartUiGeometry(options={}) {
   const expanded=options.target==='expandedChart',target=typeof document!=='undefined'?document.getElementById(options.target||'trendCharts'):null;
-  const width=target?.clientWidth||((typeof window!=='undefined'?window.innerWidth:614)-64)||550;
+  const width=(target?.clientWidth?target.clientWidth-(expanded?0:26):0)||((typeof window!=='undefined'?window.innerWidth:614)-64)||550;
   const existing=expanded?target?.querySelector?.('svg')?.getBoundingClientRect?.():null;
-  const pixels=expanded?(existing?.height>100?existing.height:Math.max(150,(typeof window!=='undefined'?window.innerHeight:800)-230)):240;
+  const pixels=expanded?(existing?.height>100?existing.height:Math.max(150,(typeof window!=='undefined'?window.innerHeight:800)-230)):200;
   const scale=550/Math.max(240,width),height=pixels*scale;
-  return {width:550,height,top:(expanded?12:18)*scale,bottom:height-(expanded?36:48)*scale,axis:height-(expanded?8:12)*scale,font:12*scale,scale};
+  return {width:550,height,expanded,top:(expanded?12:20)*scale,bottom:height-(expanded?36:53)*scale,axis:height-(expanded?8:9)*scale,font:(expanded?12:11)*scale,scale};
 }
 function chartUiValueY(key,v,scale,g) {
   // Unlabeled pH gutter keeps boundary glyphs inside the clip in portrait and
@@ -45,10 +45,15 @@ function chartUiEdgeLimits(key,scale) {
   return items.length?'<div class="chart-edge-limits">'+items.join('')+'</div>':'';
 }
 function chartUiTimeAxis(start,end,g) {
-  const hour=3600000,day=24*hour,span=end-start,count=Math.max(2,Math.min(8,Math.floor((470/g.scale)/85))),raw=span/count,step=[hour,3*hour,6*hour,12*hour,day,2*day,3*day,7*day,14*day,30*day,90*day,365*day].find(s=>s>=raw)||Math.ceil(raw/day)*day,ticks=[];
+  const hour=3600000,day=24*hour,span=end-start,count=Math.max(2,Math.min(8,Math.floor((470/g.scale)/(g.expanded?85:60)))),raw=span/count,step=[hour,3*hour,6*hour,12*hour,day,2*day,3*day,7*day,14*day,30*day,90*day,365*day].find(s=>s>=raw)||Math.ceil(raw/day)*day,ticks=[];
   if(step>=day){const first=Date.parse(SpaTime.day(start)+'T00:00Z');for(let i=0;i<32;i++){const date=new Date(first+i*step).toISOString().slice(0,10),t=SpaTime.calendar(date);if(t>end)break;if(t>=start)ticks.push(t);}}
   else for(let t=Math.ceil(start/step)*step;t<=end&&ticks.length<32;t+=step)ticks.push(t);
   if(ticks.length<2){ticks.length=0;ticks.push(start,end);}
+  if(!g.expanded&&span>=3*day){
+    // Label the beginning even when the next calendar tick is in the future.
+    if(ticks[0]-start<step*.65)ticks.shift();
+    ticks.unshift(start);
+  }
   const x=t=>50+470*(t-start)/Math.max(1,span),format=(t,opts)=>new Date(t).toLocaleString(undefined,{timeZone:SpaTime.zone,...opts});
   return ticks.map((t,i)=>{const px=x(t),f=(t-start)/span,anchor=f<.12?'start':f>.88?'end':'middle',date=format(t,{month:'short',day:'numeric'}),time=format(t,{hour:'numeric',minute:'2-digit'});return '<line data-time-tick="major" x1="'+px+'" x2="'+px+'" y1="'+g.top+'" y2="'+g.bottom+'" stroke="#294450" stroke-width=".6"/><text x="'+px+'" y="'+(span<=2*day?g.axis-g.font:g.axis)+'" text-anchor="'+anchor+'" font-size="'+g.font+'" fill="#aac4ce"><title>'+esc(format(t,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}))+'</title>'+esc(span<=2*day?time:date)+(span<=2*day?'<tspan x="'+px+'" dy="'+g.font+'">'+esc(date)+'</tspan>':'')+'</text>'+(i<ticks.length-1?'<line data-time-tick="minor" x1="'+x((t+ticks[i+1])/2)+'" x2="'+x((t+ticks[i+1])/2)+'" y1="'+g.top+'" y2="'+g.bottom+'" stroke="#223744" stroke-width=".4"/>':'');}).join('');
 }
@@ -68,9 +73,9 @@ function decorateAppCharts(targetId) {
   for(const card of target.querySelectorAll('.trend-card')){
     const svg=card.querySelector('svg'),meta=svg&&chartInspection.get(svg.dataset.chartInspect);if(!meta)continue;
     for(const old of card.querySelectorAll('.chart-off-scale-note,[data-between-scenario-key]'))old.remove();
-    if(meta.key==='ph'&&meta.scale.mode==='auto'){
-      const outside=meta.plotted.some(p=>!p.e.chart_context_only&&(p.v<7||p.v>8))||chartModelValues(meta.projection,meta.start,meta.end).some(v=>v<7||v>8)||meta.history.bridges.some(b=>b.points.some(p=>p.v<7||p.v>8))||meta.history.doseEstimates.some(p=>p.v<7||p.v>8);
-      if(outside){const note=document.createElement('span');note.className='chart-off-scale-note';note.style.display='block';note.textContent='Some values are outside 7.0–8.0. Drag to inspect or expand → Full limits to see them.';card.querySelector('.chart-targets')?.append(note);}
+    if(meta.scale.mode==='custom'){
+      const outside=meta.plotted.some(p=>!p.e.chart_context_only&&(p.v<meta.scale.bottom||p.v>meta.scale.top))||chartModelValues(meta.projection,meta.start,meta.end).some(v=>v<meta.scale.bottom||v>meta.scale.top)||meta.history.bridges.some(b=>b.points.some(p=>p.v<meta.scale.bottom||p.v>meta.scale.top))||meta.history.doseEstimates.some(p=>p.v<meta.scale.bottom||p.v>meta.scale.top);
+      if(outside){const note=document.createElement('span');note.className='chart-off-scale-note';note.style.display='block';note.textContent='Some values are outside your custom scale. Choose Auto scale in Options to see them.';card.querySelector('.chart-targets')?.append(note);}
     }
     for(const mark of svg.querySelectorAll('line,polyline,path,circle'))mark.setAttribute('vector-effect','non-scaling-stroke');
     for(const point of svg.querySelectorAll('circle[data-sample-kind="sample"]'))point.setAttribute('r',4*(meta.geometry?.scale||1));
@@ -131,14 +136,14 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
 @media(orientation:landscape) and (max-height:600px) and (max-width:650px){#chartViewer.app-chart-screen{grid-template-columns:minmax(235px,.9fr) minmax(0,1.1fr);column-gap:6px}.app-chart-screen #expandedChartTitle{font-size:12px}.app-chart-screen .chart-toolbar{gap:4px}}`;
   const controls=document.createElement('div');controls.className='chart-quick-controls';controls.innerHTML=['24h','7d','14d','Fill'].map(v=>'<button type="button" data-chart-preset="'+v+'" aria-pressed="false">'+v+'</button>').join('')+'<button type="button" id="chartCustom">Custom / info</button><button type="button" id="chartPanBack" aria-label="Earlier">‹</button><button type="button" id="chartPanForward" aria-label="Later">›</button><button type="button" id="chartMagnify" aria-label="Zoom in">＋</button><button type="button" id="chartReduce" aria-label="Zoom out">−</button><label for="chartScaleMode">Scale</label><select id="chartScaleMode"><option value="auto">Auto</option><option value="limits">Full limits</option><option value="custom">Custom</option></select>';toolbar.after(controls);
   $('chartRangeControls').insertAdjacentHTML('beforeend','<div class="two"><div><label for="chartScaleMin">Scale minimum</label><input id="chartScaleMin" type="number" step="any" min="0"></div><div><label for="chartScaleMax">Scale maximum</label><input id="chartScaleMax" type="number" step="any" min="0"></div></div><button type="button" id="applyChartScale">Apply scale</button><p id="chartScaleError" role="status"></p><p class="help">Drag to inspect · pinch to zoom · arrows move time. Axis detail is not measurement accuracy.</p>');
-  $('chartScaleMode').setAttribute('aria-label','Vertical chart scale');$('chartScaleMode').options[0].textContent='Auto scale';$('chartScaleMode').options[2].textContent='Custom scale';style.textContent+='.chart-quick-controls select{position:sticky;right:0;z-index:2;box-shadow:-8px 0 12px #101c23}.app-ui #trendCharts .trend-card{position:relative}.app-ui #trendCharts [data-expand-chart]{position:absolute;right:0;top:8px;min-height:40px}.app-ui #trendCharts .trend-card>h3{padding-right:125px}';
+  $('chartScaleMode').setAttribute('aria-label','Vertical chart scale');$('chartScaleMode').options[0].textContent='Auto scale';$('chartScaleMode').options[1].hidden=true;$('chartScaleMode').options[2].textContent='Custom scale';style.textContent+='.chart-quick-controls select{position:sticky;right:0;z-index:2;box-shadow:-8px 0 12px #101c23}.app-ui #trendCharts .trend-card{position:relative}.app-ui #trendCharts [data-expand-chart]{position:absolute;right:0;top:8px;min-height:40px}.app-ui #trendCharts .trend-card>h3{padding-right:125px}';
   style.textContent+='.app-chart-screen #chartRangeControls{top:102px}@media(orientation:landscape) and (max-height:600px){.app-chart-screen #chartRangeControls{top:56px}}';
   $('chartCustom').onclick=()=>{$('chartRangeControls').open=!$('chartRangeControls').open;};
   for(const [button,old]of [['chartPanBack','chartEarlier'],['chartPanForward','chartLater'],['chartMagnify','chartZoomIn'],['chartReduce','chartZoomOut']])$(button).onclick=()=>$(old).click();
   const originalUpdate=updateExpandedChart;updateExpandedChart=function(){const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(Number.isFinite(start)&&Number.isFinite(end)&&end>start){$('expandedChartValue').textContent='';document.querySelector('#chartRangeControls .chart-model-details')?.remove();}originalUpdate();decorateAppCharts('expandedChart');};
   // Landscape's display:grid must never make a closed dialog cover the app.
   style.textContent+='#chartViewer.app-chart-screen:not([open]){display:none!important}';
-  const originalOpen=openExpandedChart;openExpandedChart=function(key){originalOpen(key);const p=chartUiScalePreference(key);$('chartScaleMode').options[0].textContent=key==='ph'?'7.0–8.0':'Auto scale';$('chartScaleMode').value=p.mode;$('chartScaleMin').value=p.min??'';$('chartScaleMax').value=p.max??'';$('chartScaleError').textContent='';schedule(()=>{if(chartViewer.open)updateExpandedChart();});};
+  const originalOpen=openExpandedChart;openExpandedChart=function(key){originalOpen(key);const p=chartUiScalePreference(key);$('chartScaleMode').options[0].textContent='Auto scale';$('chartScaleMode').value=p.mode==='limits'?'auto':p.mode;$('chartScaleMin').value=p.min??'';$('chartScaleMax').value=p.max??'';$('chartScaleError').textContent='';schedule(()=>{if(chartViewer.open)updateExpandedChart();});};
   controls.addEventListener('click',e=>{const p=e.target.closest('[data-chart-preset]');for(const b of controls.querySelectorAll('[data-chart-preset]'))b.setAttribute('aria-pressed',String(b===p));if(!p)return;$('chartRangeControls').open=false;const now=Date.now(),hours=p.dataset.chartPreset==='24h'?24:p.dataset.chartPreset==='7d'?168:336,future=Math.min(72,hours/4),range=p.dataset.chartPreset==='Fill'?chartWindow(activeEvents(),expandedChartKey,'fill'):null;$('chartStart').value=chartInputTime(range?.start??now-(hours-future)*3600000);$('chartEnd').value=chartInputTime(now+(range?72:future)*3600000);updateExpandedChart();});
   $('chartScaleMode').onchange=()=>{if($('chartScaleMode').value==='custom'){$('chartRangeControls').open=true;$('chartScaleMin').focus();return;}localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:$('chartScaleMode').value}));updateExpandedChart();};
   $('applyChartScale').onclick=()=>{const min=num($('chartScaleMin').value),max=num($('chartScaleMax').value);if(min==null||max==null||min<0||max<=min){$('chartScaleError').textContent='Choose a maximum greater than the minimum.';return;}localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:'custom',min,max}));$('chartScaleMode').value='custom';$('chartScaleError').textContent='';$('chartRangeControls').open=false;updateExpandedChart();};

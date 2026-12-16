@@ -37,7 +37,24 @@ fs.mkdirSync(out,{recursive:true});
      const cards=page.locator('#trendCharts .trend-card').first();
      await cards.waitFor();
      await page.screenshot({path:path.join(out,name+'-overview.png')});
-     assert.ok(await cards.evaluate(c=>c.offsetHeight<235&&c.querySelector('[data-now-line]')&&!!c.querySelector('[data-target-band]')),name+' compact forecast with now and targets');
+     assert.ok(await cards.evaluate(c=>{
+      const svg=c.querySelector('svg'),h=svg.getBoundingClientRect().height;
+      const visible=s=>[...svg.querySelectorAll(s)].some(n=>n.getBoundingClientRect().width+n.getBoundingClientRect().height>0&&getComputedStyle(n).display!=='none');
+      return h>=180&&h<=200&&visible('[data-axis-tick="major"] + text')&&visible('[data-axis-tick="minor"]')&&visible('[data-time-tick="major"] + text')&&visible('[data-now-line]')&&visible('[data-target-band]');
+     }),name+' readable overview axes, grid, now and targets');
+     assert.equal(await page.locator('#trendWindow').inputValue(),'auto');
+     await page.locator('#trendWindow').selectOption('7');
+     assert.equal(await page.evaluate(()=>localStorage.getItem('j365_trend_window')),'7');
+     await page.locator('#trendWindow').selectOption('auto');
+     assert.ok(await cards.evaluate(c=>{
+      const labels=c.querySelectorAll('[data-time-tick="major"] + text');
+      return labels.length>=3&&+labels[0].getAttribute('x')<=+c.querySelector('[data-now-line]').getAttribute('x1');
+     }),name+' date labels include history');
+    }
+    if(journey.id==='ended-tablets-ph-retains-rise'){
+     const plot=page.locator('#trendCharts svg[data-chart-inspect="trendCharts-fc_ppm"]');
+     for(const kind of ['soak','chemical_addition'])assert.ok(await plot.locator('[data-trend-marker="'+kind+'"]').first().isVisible(),name+' visible '+kind);
+     await page.screenshot({path:path.join(out,name+'-trend-activity.png')});
     }
     for(const key of ['fc_ppm','ph','ta_ppm']){
      const button=page.locator('[data-expand-chart="'+key+'"]');if(!await button.count())continue;

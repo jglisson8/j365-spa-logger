@@ -9,7 +9,7 @@ function decorateTrendPlot(card,svg,meta,expanded){
   if(start<=now&&now<=end&&end>start){
     const x=50+470*(now-start)/(end-start);
     svg.insertAdjacentHTML('beforeend','<line data-now-line="" x1="'+x+'" x2="'+x+'" y1="'+g.top+'" y2="'+g.bottom+'" stroke="#e0f8ff" stroke-width="1.4" stroke-dasharray="4 3" pointer-events="none" vector-effect="non-scaling-stroke"/>');
-    if(expanded)svg.insertAdjacentHTML('beforeend','<text data-now-label="" x="'+x+'" y="'+(g.top+g.font)+'" text-anchor="middle" fill="#eefaff" font-size="'+g.font+'" stroke="#101c23" stroke-width="4" paint-order="stroke" pointer-events="none">Now</text>');
+    svg.insertAdjacentHTML('beforeend','<text data-now-label="" x="'+x+'" y="'+(expanded?g.top+g.font:g.top-5*g.scale)+'" text-anchor="middle" fill="#eefaff" font-size="'+g.font+'" stroke="#101c23" stroke-width="4" paint-order="stroke" pointer-events="none">Now</text>');
   }
   if(expanded){
     const legend=card.querySelector('.chart-key');
@@ -17,9 +17,25 @@ function decorateTrendPlot(card,svg,meta,expanded){
     legend.querySelector('.key-items').insertAdjacentHTML('afterbegin','<span class="key-item"><i style="background:#284746;width:22px;height:11px"></i>Target range</span>');
     return;
   }
-  // Keep the 550-unit horizontal coordinate system for direct touch inspection.
-  svg.setAttribute('preserveAspectRatio','none');
-  svg.setAttribute('viewBox','0 '+(g.top-6)+' 550 '+(g.bottom-g.top+12));
+  // Match activity glyphs to the rendered pixel scale, not SVG viewBox units.
+  for(const marker of svg.querySelectorAll('g[data-trend-marker]')){
+    // Use a second lane for bathers/jets, without shifting the time coordinate.
+    if(marker.dataset.trendMarker!=='chemical_addition'){
+      const offset=14*g.scale;
+      marker.setAttribute('transform',marker.getAttribute('transform')+' translate(0,'+offset+')');
+      marker.querySelector('line')?.setAttribute('transform','translate(0,'+(-offset)+')');
+    }
+    marker.querySelector('circle').setAttribute('r',7*g.scale);
+    const glyph=marker.querySelector('text');
+    glyph.setAttribute('font-size',10*g.scale);
+    glyph.setAttribute('y',3.5*g.scale);
+  }
+  for(const label of ink.querySelectorAll('[data-chart-bound] + text')){
+    label.setAttribute('font-size',10*g.scale);
+    label.setAttribute('paint-order','stroke');
+    label.setAttribute('stroke','#142630');
+    label.setAttribute('stroke-width',3*g.scale);
+  }
   const button=card.querySelector('[data-expand-chart]'),heading=card.querySelector('h3');
   const title={fc_ppm:'Free chlorine',ph:'pH',ta_ppm:'Total alkalinity',ch_ppm:'Calcium hardness'}[key];
   button.setAttribute('aria-label','Expand '+title+' chart');
@@ -92,9 +108,13 @@ function setupTrendScreen(){
   .trend-direction{color:#90dfce}
   .app-ui #trendCharts .trend-head [data-expand-chart]{position:static;width:40px;padding:0;background:none;border:none;font-size:20px;color:#92dfcf}
   .trend-head [data-expand-chart]:after{content:'';position:absolute;inset:0 0 auto;height:44px}
-  .app-ui #trendCharts svg[data-trend-view]{height:64px;display:block;margin:0;padding:0;background:none}
-  #trendCharts svg>text,#trendCharts svg>line:not([data-now-line],[data-inspection-marker]),#trendCharts svg g[clip-path]>text,#trendCharts [data-trend-marker],#trendCharts .chart-key,#trendCharts .chart-model-details,#trendCharts .chart-edge-limits{display:none}
-  #trendCharts [data-chart-bound]{opacity:.3}
+  .app-ui #trendCharts svg[data-trend-view]{height:200px;display:block;margin:0;padding:0;background:none;border:0}
+  #trendCharts .chart-model-details,#trendCharts .chart-edge-limits{display:none}
+  #trendCharts .chart-key{margin:5px 0 0}
+  #trendCharts .chart-key summary{font-size:12px;min-height:32px;padding:7px 0;color:#9de1d5}
+  #trendCharts .chart-key .key-items [hidden]{display:none}
+  #trendCharts [data-chart-bound]{opacity:.85}
+  #trendCharts [data-axis-tick=minor]{stroke:#314e5d}
   #trendCharts .chart-targets,#trendCharts .chart-warning{font-size:12px;line-height:1.35;margin:4px 0 0}
   .app-ui #trendCharts .chart-readout{display:none}
   .app-ui #trendCharts .trend-card:has([data-inspection-marker]) .chart-readout{display:flex;position:absolute;top:0;left:0;right:0;margin:0;pointer-events:none}
