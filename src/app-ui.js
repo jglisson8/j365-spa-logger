@@ -118,8 +118,8 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   const scrolls=new Map(),oldSetTab=setTab;let current=document.querySelector('.tabs .active')?.dataset.tab||'chemistry',popping=false;
   setTab=function(tab){if(tab===current){oldSetTab(tab);return;}scrolls.set(current,window.scrollY);oldSetTab(tab);current=tab;window.scrollTo?.({top:scrolls.get(tab)||0,behavior:'auto'});if(!popping)history.pushState({...history.state,spaTab:tab,spaDialog:null},'');};
   history.replaceState({...history.state,spaTab:current},'');
-  const icons={chemistry:'◉',soak:'♨',maintenance:'⚙',trends:'⌁',history:'≡'};
-  for(const b of document.querySelectorAll('.tabs button[data-tab]')){const label=b.textContent;b.innerHTML='<span class="nav-icon" aria-hidden="true">'+(icons[b.dataset.tab]||'•')+'</span><span>'+esc(label)+'</span>';b.setAttribute('aria-label',label);}
+
+  for(const b of document.querySelectorAll('.tabs button[data-tab]')){const label=b.textContent;b.innerHTML='<span class="nav-icon" aria-hidden="true">'+mobileIcon(b.dataset.tab)+'</span><span>'+esc(label)+'</span>';b.setAttribute('aria-label',label);}
   style.textContent+='.app-ui .tabs button span:last-child{white-space:nowrap}.app-ui .save-bar{bottom:calc(var(--app-nav-height,76px) + 8px)}body.app-ui{padding-bottom:calc(var(--app-nav-height,76px) + 100px)}';
   style.textContent+='.app-ui .toast:not(:empty){position:fixed;bottom:calc(var(--app-nav-height,76px) + 84px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 36px);z-index:30;border:1px solid #4c786e;box-shadow:0 5px 25px #0005;pointer-events:none}.app-ui .toast:empty{display:none}.app-ui input,.app-ui select,.app-ui textarea{scroll-margin-bottom:190px}';
   for(const id of ['fc','cc','ta','ch','cya'])$(id).inputMode=['fc','cc'].includes(id)?'decimal':'numeric';

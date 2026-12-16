@@ -5,7 +5,7 @@ function guestInvitationMessage(grant,link){
 }
 let guestContext=null,guestPending=null,guestBusy=false,guestConnecting=false,guestCorrection=null,guestBaseline=null,guestTimeEdited=false;
 function guestSignature(){return $('guestForm')?JSON.stringify([...$('guestForm').querySelectorAll('input,select')].map(e=>[e.id,e.id==='guestAt'&&!guestTimeEdited&&!guestCorrection?'NOW':e.value,e.checked])):null;}
-function guestStatus(message){if($('guestStatus'))$('guestStatus').textContent=message;}
+function guestStatus(message){if($('guestStatus')){$('guestStatus').textContent=message;$('guestStatus').classList.toggle('idle',message==='Ready.'||message==='Practice · Ready.');}}
 const GUEST_AFTER_DOSE='Keep the cover open and run Jets 1 and Jets 2 until mixed. Keep everyone out while treating the water; test after the final dose before soaking. Follow product-label handling and re-entry directions.';
 const GUEST_DOSE_DETAILS='Only adults handle chemicals. Never mix bleach and acid together or use contaminated measuring tools. Add one product at a time to the water with the jets running. Follow label precautions and re-entry limits. Keep children and animals away while dosing.';
 function guestQuickGuide(){return `<h2>Quick spa guide</h2>
@@ -13,9 +13,9 @@ function guestQuickGuide(){return `<h2>Quick spa guide</h2>
 <li><strong>Log → Check water.</strong> Match the free chlorine (FC) and pH colors on the bottle. Tap <strong>Save test</strong>.</li>
 <li><strong>Follow the suggested dose.</strong> Tap <strong>Use this amount</strong>. After an adult adds it, confirm the actual amount and tap <strong>Save dose</strong>.</li>
 <li><strong>If both products are needed:</strong> bleach first. Run both jets with the cover open until mixed, then tap <strong>Mixing finished—continue to pH Down</strong>. After the final dose, circulate and test before soaking.</li>
-<li><strong>Log → Soak.</strong> Choose people, minutes and jets/air, then <strong>Save soak</strong>. Change the start time if logging afterward. Secure the cover when finished.</li>
+<li><strong>Log → Soak.</strong> Set bathers, minutes and jets, then <strong>Save soak</strong>. Change the start time if logging afterward. Secure the cover when finished.</li>
 </ol>
-<p><strong>Save failed?</strong> Retry the same entry—never add the chemical again.</p>
+<p><strong>Save failed?</strong> Retry the entry—never add the chemical again.</p>
 <details><summary>More help</summary>
 <p>No dose shown? Follow the message rather than guessing an amount.</p>
 <p>Trends shows samples and ≈ forecasts. Cloudy water or readings outside limits? Do not soak until checked.</p>
@@ -50,7 +50,7 @@ async function connectGuest(){
   session=await api('/api/guest/me');if(session.role!=='guest')throw Error('Open your guest invitation link.');
   const data=await api('/api/guest/context');guestContext=data;config=data.config;write(data.events);render();
   $('guestActivation').hidden=true;$('guestForm').hidden=false;
-  $('identity').textContent='Guest · '+data.user;$('syncState').textContent='Connected';
+  $('identity').textContent='Guest · '+data.user;$('syncState').textContent='Connected';$('syncState').className=GUEST_PRACTICE?'warn':'ok';
   if(GUEST_PRACTICE){$('identity').textContent='Guest practice · '+(data.snapshot?'actual water snapshot':'synthetic data');$('syncState').textContent='Not synced';refreshGuestPracticeBanner();}
   $('guestInstructions').textContent=data.instructions||'Record strip tests, soaks and completed doses. Forecasts are approximate, not acid-dose instructions.';
   $('guestGuideOwner').textContent=data.instructions||'';$('guestGuideOwner').hidden=!data.instructions?.trim();$('guestGuideOwnerHeading').hidden=$('guestGuideOwner').hidden;
@@ -62,13 +62,13 @@ async function connectGuest(){
   $('guestKind').querySelector('[value="chemical_addition"]').disabled=!data.products.length;
   $('guestChooseDose').disabled=!data.products.length;
   refreshGuestDoseAdvice();
-  $('guestOwnEntries').innerHTML=data.events.filter(e=>e.guest_actor?.user_id===session.user_id).sort((a,b)=>compareSpa(b,a)).slice(0,30).map(e=>'<div class="entry"><small>'+esc(e.timestamp)+'</small><strong>'+esc(label(e))+'</strong><button type="button" class="secondary" data-guest-correct="'+esc(e.id)+'">Correct my entry</button> <button type="button" class="secondary" data-guest-remove="'+esc(e.id)+'">Remove my entry</button></div>').join('')||'<p>No entries yet.</p>';
+  $('guestOwnEntries').innerHTML=data.events.filter(e=>e.guest_actor?.user_id===session.user_id).sort((a,b)=>compareSpa(b,a)).slice(0,30).map(e=>'<div class="entry"><small>'+esc(historyDay(e)+' · '+historyClock(e))+'</small><strong>'+esc(label(e))+'</strong><button type="button" class="secondary" data-guest-correct="'+esc(e.id)+'">Correct my entry</button> <button type="button" class="secondary" data-guest-remove="'+esc(e.id)+'">Remove my entry</button></div>').join('')||'<p>No entries yet.</p>';
   guestStatus('Ready.');
   if($('guestReconnect'))$('guestReconnect').hidden=true;
   if(clean&&!guestBusy)guestResumeDoseSequence();
   if(clean)guestBaseline=guestSignature();
   return true;
- }catch(error){session=null;guestContext=null;$('guestForm').hidden=true;write([]);if(typeof chartViewer!=='undefined'&&chartViewer.open)chartViewer.close();render();$('identity').textContent=GUEST_PRACTICE?'Guest preview':'Guest access';$('syncState').textContent=GUEST_PRACTICE?'Not loaded':'Invitation required';guestStatus(!GUEST_PRACTICE&&error.status===401?'Open the invitation link sent by the spa owner. No GitHub account is needed.':guestFlow.phase==='sequence'?'Bleach is already saved. Reconnect to check the next step—do not add bleach again. '+error.message:error.message);if($('guestReconnect'))$('guestReconnect').hidden=false;return false;}finally{guestConnecting=false;$('guestActivate').disabled=false;}
+ }catch(error){session=null;guestContext=null;$('guestForm').hidden=true;write([]);if(typeof chartViewer!=='undefined'&&chartViewer.open)chartViewer.close();render();$('identity').textContent=GUEST_PRACTICE?'Guest preview':'Guest access';$('syncState').className='warn';$('syncState').textContent=GUEST_PRACTICE?'Not loaded':'Invitation required';guestStatus(!GUEST_PRACTICE&&error.status===401?'Open the invitation link sent by the spa owner. No GitHub account is needed.':guestFlow.phase==='sequence'?'Bleach is already saved. Reconnect to check the next step—do not add bleach again. '+error.message:error.message);if($('guestReconnect'))$('guestReconnect').hidden=false;return false;}finally{guestConnecting=false;$('guestActivate').disabled=false;}
 }
 function guestInput(){
  const ts=guestPending?.timestamp||(!guestTimeEdited&&!guestCorrection?localNow():$('guestAt').value),type=$('guestKind').value,event={id:guestPending?.id||crypto.randomUUID(),type,timestamp:ts,timestamp_instant:guestPending?.timestamp_instant||SpaTime.metadata(ts).timestamp_instant};
@@ -90,7 +90,7 @@ function setupGuestMode(){
  // Keep navigation shortcuts above the long guide, clear of fixed mobile tabs.
  guide.querySelector('h2').after(guide.querySelector('#guestGuideTest').parentElement);
  const goalSummary=document.createElement('p');goalSummary.id='guestGoalSummary';goalSummary.className='help';guide.querySelector('h2').after(goalSummary);
- const guideTab=document.createElement('button');guideTab.type='button';guideTab.dataset.tab='guest-guide';guideTab.setAttribute('aria-label','Instructions');guideTab.setAttribute('aria-pressed','false');guideTab.setAttribute('aria-controls',guide.id);guideTab.innerHTML='<span class="nav-icon" aria-hidden="true">ⓘ</span><span>Instructions</span>';guideTab.onclick=()=>setTab('guest-guide');document.querySelector('.tabs').append(guideTab);
+ const guideTab=document.createElement('button');guideTab.type='button';guideTab.dataset.tab='guest-guide';guideTab.setAttribute('aria-label','Instructions');guideTab.setAttribute('aria-pressed','false');guideTab.setAttribute('aria-controls',guide.id);guideTab.innerHTML='<span class="nav-icon" aria-hidden="true">'+mobileIcon('guest-guide')+'</span><span>Instructions</span>';guideTab.onclick=()=>setTab('guest-guide');document.querySelector('.tabs').append(guideTab);
  $('guestGuideTest').onclick=()=>{setTab('chemistry');if(guestCorrection){guestStatus('Save or cancel your correction before starting a test.');return;}$('guestKind').value='chemistry';$('guestKind').dispatchEvent(new Event('change',{bubbles:true}));};$('guestGuideTrends').onclick=()=>setTab('trends');
  const logTab=document.querySelector('.tabs [data-tab="chemistry"]');logTab.querySelector('span:last-child').textContent='Log';logTab.setAttribute('aria-label','Log guest activity');
  for(const id of Object.values(CHART_BOUNDS).flatMap(v=>v.ids))if($(id))$(id).disabled=true;
@@ -111,7 +111,7 @@ function setupGuestMode(){
  const connection=document.createElement('details');connection.id='guestConnection';connection.innerHTML='<summary>Access &amp; connection</summary><p class="help">Internet is needed to save. Entries sync to the owner’s private history.</p>';connection.append($('guestExpiry'),$('guestRefresh'),panel.querySelector('a[href="/guest/logout"]'));panel.append(connection);
  const recent=document.createElement('details');recent.id='guestRecent';recent.innerHTML='<summary>Your recent entries</summary>';const recentTitle=$('guestOwnEntries').previousElementSibling;if(recentTitle?.tagName==='H3')recentTitle.remove();recent.append($('guestOwnEntries'));panel.append(recent);
  const activities=document.createElement('div');activities.className='three';activities.id='guestActivities';activities.setAttribute('role','group');activities.setAttribute('aria-label','Activity');activities.innerHTML='<button type="button" id="guestChooseTest" data-guest-kind="chemistry">Test</button><button type="button" id="guestChooseSoak" data-guest-kind="soak">Soak</button><button type="button" id="guestChooseDose" data-guest-kind="chemical_addition" disabled>Dose</button>';$('guestKind').before(activities);$('guestKind').hidden=true;$('guestKind').labels[0].hidden=true;
- const optionalTests=document.createElement('details');optionalTests.id='guestOptionalTests';optionalTests.innerHTML='<summary>Optional · alkalinity</summary>';optionalTests.append($('guest-ta_ppm').labels[0],$('guest-ta_ppm'));$('guestTest').append(optionalTests);$('guestTest').prepend($('guest-fc_ppm').labels[0],$('guest-fc_ppm'),$('guest-ph').labels[0],$('guest-ph'));$('guestTest').querySelector('.help').textContent='Match the free chlorine and pH colors on your strip bottle.';$('guest-fc_ppm').labels[0].textContent='Free chlorine (FC · ppm)';
+ const optionalTests=document.createElement('details');optionalTests.id='guestOptionalTests';optionalTests.innerHTML='<summary>Optional · alkalinity</summary>';optionalTests.append($('guest-ta_ppm').labels[0],$('guest-ta_ppm'));$('guestTest').append(optionalTests);$('guestTest').prepend($('guest-fc_ppm').labels[0],$('guest-fc_ppm'),$('guest-ph').labels[0],$('guest-ph'));$('guestTest').querySelector('.help').textContent='Match the strip colors to the bottle.';$('guest-fc_ppm').labels[0].textContent='Free chlorine (FC · ppm)';
  const timeBox=document.createElement('details');timeBox.id='guestTimeDetails';timeBox.innerHTML='<summary id="guestTimeSummary">Time: Now · change</summary>';$('guestAt').before(timeBox);timeBox.append($('guestAt').labels[0],$('guestAt'));const useNow=document.createElement('button');useNow.id='guestUseNow';useNow.type='button';useNow.className='secondary';useNow.textContent='Use current time';timeBox.append(useNow);
  const timeSummary=()=>{$('guestTimeSummary').textContent=guestTimeEdited||guestCorrection?'Time: '+$('guestAt').value.replace('T',' '):$('guestKind').value==='soak'?'Soak starts now · change':'Time: Now · change';};
  for(const event of ['input','change'])$('guestAt').addEventListener(event,()=>{guestTimeEdited=true;timeSummary();});useNow.onclick=()=>{guestTimeEdited=false;guestPending=null;$('guestAt').value=localNow();timeBox.open=false;timeSummary();};

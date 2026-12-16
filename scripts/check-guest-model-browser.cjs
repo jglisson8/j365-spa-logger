@@ -26,6 +26,33 @@ const sharedConfig=JSON.parse(require('node:vm').runInNewContext(fs.readFileSync
    try{
     await page.goto('https://spa.test/'+(role==='owner'?'':role==='guest'?'guest':'guest?practice=1'));
     if(role!=='owner')await page.locator('#guestForm').waitFor({state:'visible'});
+    await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-'+role+'-log.png')});
+    const tabs=page.locator('.tabs [data-tab]:visible');
+    assert.equal(await tabs.count(),role==='owner'?5:3);
+    if(role!=='owner'){
+     assert.equal(await page.locator('#guestActivities button svg').count(),2);
+     for(const id of ['guest-fc_ppm','guest-ph'])assert.ok(await page.locator('#'+id).evaluate(el=>el.getBoundingClientRect().height>=44),engine+' strip target: '+id);
+     await page.locator('#guestChooseSoak').tap();
+     await page.locator('#guestSoak').waitFor({state:'visible'});
+     assert.equal(await page.locator('#guestChooseSoak').getAttribute('aria-pressed'),'true');
+     for(const id of ['guestBathers','guestMinutesPicker','guestAir']){
+      assert.ok(await page.locator('#'+id).evaluate(el=>el.getBoundingClientRect().height>=44),engine+' touch target: '+id);
+     }
+     assert.equal(await page.locator('#guestChooseTest').getAttribute('aria-pressed'),'false');
+     await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-'+role+'-soak.png')});
+     await page.locator('#guestChooseTest').tap();
+     await page.locator('[data-tab="guest-guide"]').tap();
+     await page.locator('#tab-guest-guide').waitFor({state:'visible'});
+     await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-'+role+'-guide.png')});
+     await page.locator('#guestGuideTest').tap();
+     await page.locator('#guestTest').waitFor({state:'visible'});
+    }
+    assert.ok(await tabs.evaluateAll(nodes=>nodes.every(b=>b.querySelector('svg[aria-hidden=true]')&&b.getBoundingClientRect().height>=44)));
+    for(const width of [320,393,1024]){
+     await page.setViewportSize({width,height:852});
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),role+' fits '+width);
+    }
+    await page.setViewportSize({width:393,height:852});
     results[role]=await page.evaluate(()=>{
      const rows=activeEvents(),now=Date.now(),out={cya:calculatedCya(rows,localNow()).value,tabletEnd:tabletWindows(rows).at(-1)?.end,active:rows.some(aerationSessionStart),seats:elapsedAerationView(rows,now).find(e=>e.id==='browser-active-jets')?.exposure.aerating_seats};
      for(const key of ['fc_ppm','ph','ta_ppm']){const p=key==='fc_ppm'?fcProjection(rows,now):balanceProjection(rows,key,now);out[key]={current:p.current??null,curve:[0,1,6,24].map(h=>chartProjectionValue(p,now+h*3600000)??null)};}return out;

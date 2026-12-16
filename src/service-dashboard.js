@@ -7,12 +7,12 @@ function setupServiceDashboard(){
   service.after(settings);
   settings.innerHTML='<h2>Settings</h2>';
   const gear=document.createElement('button');
-  gear.type='button';gear.id='openSettings';gear.textContent='⚙';
+  gear.type='button';gear.id='openSettings';gear.innerHTML=mobileIcon('settings');
   gear.setAttribute('aria-label','Settings');gear.setAttribute('aria-controls',settings.id);
   document.querySelector('.status').append(gear);
   gear.onclick=()=>{setTab('settings');window.scrollTo?.({top:0});};
-  const serviceIcon=document.querySelector('[data-tab="maintenance"] .nav-icon');
-  if(serviceIcon)serviceIcon.textContent='✓';
+
+
   const group=(title,...controls)=>{
     const heading=document.createElement('h3');heading.textContent=title;
     settings.append(heading,...controls.filter(Boolean));

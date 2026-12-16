@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.86.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.87.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -2152,6 +2152,97 @@ const GuestModelContext=(()=>{
  }
  return Object.freeze({event,profile,config});
 })();
+// Shared owner/guest presentation. Never duplicate form controls or event handlers.
+function mobileIcon(name){
+ const paths={
+  chemistry:'M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0c0-5-5-9-7-13ZM9 15l2 2 4-5',
+  soak:'M2 12h20l-2 6a2 2 0 0 1-2 1H6a2 2 0 0 1-2-1ZM7 8c2-2-2-3 0-5m5 5c2-2-2-3 0-5m5 5c2-2-2-3 0-5M6 19v2m12-2v2',
+  maintenance:'M9 5H5v16h14V5h-4M9 3h6v4H9ZM8 14l3 3 5-6',
+  trends:'M3 3v17h18M6 15l5-6 4 3 6-8',
+  history:'M3 10a9 9 0 1 1 1 6M3 5v5h5m4-3v6l4 2',
+  'guest-guide':'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-9v.5',
+  settings:'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z'
+ };
+ return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="'+paths[name]+'"/></svg>';
+}
+function setupMobileFinish(){
+ if(typeof window==='undefined'||!document.querySelector)return;
+ const style=document.createElement('style');
+ style.textContent=`
+ .app-ui{--sea:#83dfca;--ink:#e7f3f7;--dim:#afc9d5;--surface:#142733;--rule:#294451}
+ .app-ui :is(button,input,textarea,select){font-family:inherit}
+ .app-ui :is(button,a,summary,input,select,textarea):focus-visible{outline:3px solid var(--sea);outline-offset:2px}
+ .app-ui .tabs{padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:#0c1c27;gap:2px}
+ .app-ui .tabs button[data-tab]{color:var(--dim);min-width:0;min-height:56px;gap:3px;border-radius:12px;box-shadow:none;padding:5px 0;line-height:1.25}
+ .app-ui .tabs button[data-tab].active{background:#1c4144;color:#a1f6e1;font-weight:700;box-shadow:none}
+ .app-ui .nav-icon,.app-ui #openSettings{display:grid;place-items:center}
+ .app-ui .nav-icon svg{display:block}
+ .app-ui #openSettings{min-width:44px;min-height:44px;color:var(--dim)}
+ .app-ui #syncState{min-width:min-content;max-width:100%;text-wrap:balance}
+ .app-ui .panel :is(input:not([type=checkbox],[type=radio]),select,textarea){font-size:16px}
+ .app-ui :is(.tab,#recordEditor) select:not([multiple]){
+  -webkit-appearance:none;appearance:none;min-height:46px;padding:10px 32px 10px 12px;border-radius:10px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(135deg,var(--dim) 50%,transparent 50%);
+  background-position:calc(100% - 17px) 52%,calc(100% - 12px) 52%;background-repeat:no-repeat;background-size:5px 5px;
+ }
+ @media(forced-colors:active){.app-ui :is(.tab,#recordEditor) select:not([multiple]){appearance:auto;background-image:none}}
+ .app-ui :is(#tab-settings,#tab-maintenance,#tab-soak,#historySheet,#recordEditor) :is(button,summary){min-height:44px}
+ .app-ui :is(#historySheet,#recordEditor){position:fixed;inset:auto 0 0;margin:auto auto 0;width:min(100%,640px)!important;max-width:100%!important;max-height:88dvh!important;overflow:auto;overscroll-behavior:contain;padding:20px 18px calc(20px + env(safe-area-inset-bottom));background:var(--surface)!important;color:var(--ink)!important;border:1px solid var(--rule)!important;border-radius:20px 20px 0 0!important}
+ .app-ui :is(#historySheet,#recordEditor)::backdrop{background:#031017b8}
+ .app-ui #historySheet h2{overflow-wrap:anywhere;line-height:1.35}
+ @media(min-width:720px){.app-ui :is(#historySheet,#recordEditor){margin:auto;inset:0;border-radius:20px!important}}
+ @media(max-width:360px){.app-ui .tabs button[data-tab]{font-size:11px!important}}
+ @media(prefers-reduced-motion:no-preference){
+  .app-ui :is(#historySheet,#recordEditor)[open]{animation:spa-sheet-in .16s ease-out}
+  @keyframes spa-sheet-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+ }
+ .guest-mode #tab-chemistry,.guest-mode #tab-guest-guide{background:transparent;border:0;box-shadow:none;padding:0}
+ .guest-mode #guestPanel,.guest-mode #tab-guest-guide{max-width:600px;margin:0 auto;line-height:1.45}
+ .guest-mode #guestPanel h2,.guest-mode #tab-guest-guide h2{font-size:20px;margin:12px 0}
+ .guest-mode #guestStatus.idle,.guest-mode #guestStatus:empty{display:none}
+ .guest-mode #guestStatus:not(.idle):not(:empty){border-left:3px solid var(--sea);padding:6px 12px;font-size:15px}
+ .guest-mode #guestActivities{gap:4px;padding:4px;background:var(--surface);border-radius:15px}
+ .guest-mode #guestActivities button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;padding:8px 2px;border:0;border-radius:11px;font-weight:600;line-height:1.25}
+ .guest-mode #guestActivities button[aria-pressed=false]{color:var(--dim);background:transparent}
+ .guest-mode #guestActivities button[aria-pressed=true]{color:#08272a;background:var(--sea)}
+ .guest-mode #guestPanel summary,.guest-mode #tab-guest-guide summary{min-height:44px;padding:12px 0;font-size:14px;line-height:1.4}
+ .guest-mode #guestPanel :is(button,select,input:not([type=checkbox]),label.inline){min-height:46px}
+ .guest-mode #guestPanel :is(.help,label){font-size:14px;color:var(--dim)}
+ .guest-mode #guestPanel .help{margin:6px 0}
+ .guest-mode #guestPanel label.inline{display:flex;align-items:center;gap:8px}
+ .guest-mode .guest-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:6px 0 12px}
+ .guest-mode .guest-pair>div{min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
+ .guest-mode .guest-pair label{margin:0 0 6px;font-weight:600}
+ .guest-mode .guest-pair :is(input,select){width:100%;min-width:0;margin:0}
+ .guest-mode #guestSubmit{font-size:16px;min-height:50px;margin:14px 0}
+ .guest-mode #guestPanel>details,.guest-mode #guestOtherOptions{border-top:1px solid var(--rule)}
+ .guest-mode #guestConnection a{display:inline-flex;align-items:center;min-height:44px}
+ .guest-mode #tab-guest-guide ol{list-style:none;counter-reset:guide;padding:0}
+ .guest-mode #tab-guest-guide li{counter-increment:guide;padding:10px 0 10px 42px;position:relative;border-top:1px solid var(--rule);margin:0}
+ .guest-mode #tab-guest-guide li:before{content:counter(guide);position:absolute;left:0;top:10px;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#1c4144;color:var(--sea);font-weight:700}
+ `;
+ document.head.append(style);
+ for(const id of ['recordEditor','historySheet']){
+  const dialog=$(id),title=dialog?.querySelector('h2');
+  if(title){title.id=id+'Title';dialog.setAttribute('aria-labelledby',title.id);}
+ }
+ if(!guestPage()||!$('guestForm'))return;
+ for(const b of $('guestActivities').querySelectorAll('button'))b.insertAdjacentHTML('afterbegin',mobileIcon(b.dataset.guestKind));
+ function pair(first,second){
+  const row=document.createElement('div');row.className='guest-pair';
+  first.labels[0].before(row);
+  for(const input of [first,second]){
+   const field=document.createElement('div');row.append(field);field.append(input.labels[0],input);
+  }
+ }
+ pair($('guest-fc_ppm'),$('guest-ph'));
+ pair($('guestBathers'),$('guestMinutesPicker'));
+ const hint=$('guestTest').querySelector('.help');
+ $('guestTest').prepend(hint);
+ hint.id='guestStripHint';
+ for(const id of ['guest-fc_ppm','guest-ph'])$(id).setAttribute('aria-describedby',hint.id);
+ $('guestBathers').inputMode='numeric';$('guestAmount').inputMode='decimal';
+}
 // Presentation only: no model coefficients, observations, dose quantities or sync changes.
 function chartUiScalePreference(key) {
   try { const p=JSON.parse(localStorage.getItem('j365_chart_scale_'+key)||'{}');return ['auto','limits','custom'].includes(p.mode)?p:{mode:'auto'}; } catch { return {mode:'auto'}; }
@@ -2272,8 +2363,8 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   const scrolls=new Map(),oldSetTab=setTab;let current=document.querySelector('.tabs .active')?.dataset.tab||'chemistry',popping=false;
   setTab=function(tab){if(tab===current){oldSetTab(tab);return;}scrolls.set(current,window.scrollY);oldSetTab(tab);current=tab;window.scrollTo?.({top:scrolls.get(tab)||0,behavior:'auto'});if(!popping)history.pushState({...history.state,spaTab:tab,spaDialog:null},'');};
   history.replaceState({...history.state,spaTab:current},'');
-  const icons={chemistry:'◉',soak:'♨',maintenance:'⚙',trends:'⌁',history:'≡'};
-  for(const b of document.querySelectorAll('.tabs button[data-tab]')){const label=b.textContent;b.innerHTML='<span class="nav-icon" aria-hidden="true">'+(icons[b.dataset.tab]||'•')+'</span><span>'+esc(label)+'</span>';b.setAttribute('aria-label',label);}
+
+  for(const b of document.querySelectorAll('.tabs button[data-tab]')){const label=b.textContent;b.innerHTML='<span class="nav-icon" aria-hidden="true">'+mobileIcon(b.dataset.tab)+'</span><span>'+esc(label)+'</span>';b.setAttribute('aria-label',label);}
   style.textContent+='.app-ui .tabs button span:last-child{white-space:nowrap}.app-ui .save-bar{bottom:calc(var(--app-nav-height,76px) + 8px)}body.app-ui{padding-bottom:calc(var(--app-nav-height,76px) + 100px)}';
   style.textContent+='.app-ui .toast:not(:empty){position:fixed;bottom:calc(var(--app-nav-height,76px) + 84px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 36px);z-index:30;border:1px solid #4c786e;box-shadow:0 5px 25px #0005;pointer-events:none}.app-ui .toast:empty{display:none}.app-ui input,.app-ui select,.app-ui textarea{scroll-margin-bottom:190px}';
   for(const id of ['fc','cc','ta','ch','cya'])$(id).inputMode=['fc','cc'].includes(id)?'decimal':'numeric';
@@ -2465,12 +2556,12 @@ function setupServiceDashboard(){
   service.after(settings);
   settings.innerHTML='<h2>Settings</h2>';
   const gear=document.createElement('button');
-  gear.type='button';gear.id='openSettings';gear.textContent='⚙';
+  gear.type='button';gear.id='openSettings';gear.innerHTML=mobileIcon('settings');
   gear.setAttribute('aria-label','Settings');gear.setAttribute('aria-controls',settings.id);
   document.querySelector('.status').append(gear);
   gear.onclick=()=>{setTab('settings');window.scrollTo?.({top:0});};
-  const serviceIcon=document.querySelector('[data-tab="maintenance"] .nav-icon');
-  if(serviceIcon)serviceIcon.textContent='✓';
+
+
   const group=(title,...controls)=>{
     const heading=document.createElement('h3');heading.textContent=title;
     settings.append(heading,...controls.filter(Boolean));
@@ -4290,7 +4381,7 @@ function guestInvitationMessage(grant,link){
 }
 let guestContext=null,guestPending=null,guestBusy=false,guestConnecting=false,guestCorrection=null,guestBaseline=null,guestTimeEdited=false;
 function guestSignature(){return $('guestForm')?JSON.stringify([...$('guestForm').querySelectorAll('input,select')].map(e=>[e.id,e.id==='guestAt'&&!guestTimeEdited&&!guestCorrection?'NOW':e.value,e.checked])):null;}
-function guestStatus(message){if($('guestStatus'))$('guestStatus').textContent=message;}
+function guestStatus(message){if($('guestStatus')){$('guestStatus').textContent=message;$('guestStatus').classList.toggle('idle',message==='Ready.'||message==='Practice · Ready.');}}
 const GUEST_AFTER_DOSE='Keep the cover open and run Jets 1 and Jets 2 until mixed. Keep everyone out while treating the water; test after the final dose before soaking. Follow product-label handling and re-entry directions.';
 const GUEST_DOSE_DETAILS='Only adults handle chemicals. Never mix bleach and acid together or use contaminated measuring tools. Add one product at a time to the water with the jets running. Follow label precautions and re-entry limits. Keep children and animals away while dosing.';
 function guestQuickGuide(){return `<h2>Quick spa guide</h2>
@@ -4298,9 +4389,9 @@ function guestQuickGuide(){return `<h2>Quick spa guide</h2>
 <li><strong>Log → Check water.</strong> Match the free chlorine (FC) and pH colors on the bottle. Tap <strong>Save test</strong>.</li>
 <li><strong>Follow the suggested dose.</strong> Tap <strong>Use this amount</strong>. After an adult adds it, confirm the actual amount and tap <strong>Save dose</strong>.</li>
 <li><strong>If both products are needed:</strong> bleach first. Run both jets with the cover open until mixed, then tap <strong>Mixing finished—continue to pH Down</strong>. After the final dose, circulate and test before soaking.</li>
-<li><strong>Log → Soak.</strong> Choose people, minutes and jets/air, then <strong>Save soak</strong>. Change the start time if logging afterward. Secure the cover when finished.</li>
+<li><strong>Log → Soak.</strong> Set bathers, minutes and jets, then <strong>Save soak</strong>. Change the start time if logging afterward. Secure the cover when finished.</li>
 </ol>
-<p><strong>Save failed?</strong> Retry the same entry—never add the chemical again.</p>
+<p><strong>Save failed?</strong> Retry the entry—never add the chemical again.</p>
 <details><summary>More help</summary>
 <p>No dose shown? Follow the message rather than guessing an amount.</p>
 <p>Trends shows samples and ≈ forecasts. Cloudy water or readings outside limits? Do not soak until checked.</p>
@@ -4335,7 +4426,7 @@ async function connectGuest(){
   session=await api('/api/guest/me');if(session.role!=='guest')throw Error('Open your guest invitation link.');
   const data=await api('/api/guest/context');guestContext=data;config=data.config;write(data.events);render();
   $('guestActivation').hidden=true;$('guestForm').hidden=false;
-  $('identity').textContent='Guest · '+data.user;$('syncState').textContent='Connected';
+  $('identity').textContent='Guest · '+data.user;$('syncState').textContent='Connected';$('syncState').className=GUEST_PRACTICE?'warn':'ok';
   if(GUEST_PRACTICE){$('identity').textContent='Guest practice · '+(data.snapshot?'actual water snapshot':'synthetic data');$('syncState').textContent='Not synced';refreshGuestPracticeBanner();}
   $('guestInstructions').textContent=data.instructions||'Record strip tests, soaks and completed doses. Forecasts are approximate, not acid-dose instructions.';
   $('guestGuideOwner').textContent=data.instructions||'';$('guestGuideOwner').hidden=!data.instructions?.trim();$('guestGuideOwnerHeading').hidden=$('guestGuideOwner').hidden;
@@ -4347,13 +4438,13 @@ async function connectGuest(){
   $('guestKind').querySelector('[value="chemical_addition"]').disabled=!data.products.length;
   $('guestChooseDose').disabled=!data.products.length;
   refreshGuestDoseAdvice();
-  $('guestOwnEntries').innerHTML=data.events.filter(e=>e.guest_actor?.user_id===session.user_id).sort((a,b)=>compareSpa(b,a)).slice(0,30).map(e=>'<div class="entry"><small>'+esc(e.timestamp)+'</small><strong>'+esc(label(e))+'</strong><button type="button" class="secondary" data-guest-correct="'+esc(e.id)+'">Correct my entry</button> <button type="button" class="secondary" data-guest-remove="'+esc(e.id)+'">Remove my entry</button></div>').join('')||'<p>No entries yet.</p>';
+  $('guestOwnEntries').innerHTML=data.events.filter(e=>e.guest_actor?.user_id===session.user_id).sort((a,b)=>compareSpa(b,a)).slice(0,30).map(e=>'<div class="entry"><small>'+esc(historyDay(e)+' · '+historyClock(e))+'</small><strong>'+esc(label(e))+'</strong><button type="button" class="secondary" data-guest-correct="'+esc(e.id)+'">Correct my entry</button> <button type="button" class="secondary" data-guest-remove="'+esc(e.id)+'">Remove my entry</button></div>').join('')||'<p>No entries yet.</p>';
   guestStatus('Ready.');
   if($('guestReconnect'))$('guestReconnect').hidden=true;
   if(clean&&!guestBusy)guestResumeDoseSequence();
   if(clean)guestBaseline=guestSignature();
   return true;
- }catch(error){session=null;guestContext=null;$('guestForm').hidden=true;write([]);if(typeof chartViewer!=='undefined'&&chartViewer.open)chartViewer.close();render();$('identity').textContent=GUEST_PRACTICE?'Guest preview':'Guest access';$('syncState').textContent=GUEST_PRACTICE?'Not loaded':'Invitation required';guestStatus(!GUEST_PRACTICE&&error.status===401?'Open the invitation link sent by the spa owner. No GitHub account is needed.':guestFlow.phase==='sequence'?'Bleach is already saved. Reconnect to check the next step—do not add bleach again. '+error.message:error.message);if($('guestReconnect'))$('guestReconnect').hidden=false;return false;}finally{guestConnecting=false;$('guestActivate').disabled=false;}
+ }catch(error){session=null;guestContext=null;$('guestForm').hidden=true;write([]);if(typeof chartViewer!=='undefined'&&chartViewer.open)chartViewer.close();render();$('identity').textContent=GUEST_PRACTICE?'Guest preview':'Guest access';$('syncState').className='warn';$('syncState').textContent=GUEST_PRACTICE?'Not loaded':'Invitation required';guestStatus(!GUEST_PRACTICE&&error.status===401?'Open the invitation link sent by the spa owner. No GitHub account is needed.':guestFlow.phase==='sequence'?'Bleach is already saved. Reconnect to check the next step—do not add bleach again. '+error.message:error.message);if($('guestReconnect'))$('guestReconnect').hidden=false;return false;}finally{guestConnecting=false;$('guestActivate').disabled=false;}
 }
 function guestInput(){
  const ts=guestPending?.timestamp||(!guestTimeEdited&&!guestCorrection?localNow():$('guestAt').value),type=$('guestKind').value,event={id:guestPending?.id||crypto.randomUUID(),type,timestamp:ts,timestamp_instant:guestPending?.timestamp_instant||SpaTime.metadata(ts).timestamp_instant};
@@ -4375,7 +4466,7 @@ function setupGuestMode(){
  // Keep navigation shortcuts above the long guide, clear of fixed mobile tabs.
  guide.querySelector('h2').after(guide.querySelector('#guestGuideTest').parentElement);
  const goalSummary=document.createElement('p');goalSummary.id='guestGoalSummary';goalSummary.className='help';guide.querySelector('h2').after(goalSummary);
- const guideTab=document.createElement('button');guideTab.type='button';guideTab.dataset.tab='guest-guide';guideTab.setAttribute('aria-label','Instructions');guideTab.setAttribute('aria-pressed','false');guideTab.setAttribute('aria-controls',guide.id);guideTab.innerHTML='<span class="nav-icon" aria-hidden="true">ⓘ</span><span>Instructions</span>';guideTab.onclick=()=>setTab('guest-guide');document.querySelector('.tabs').append(guideTab);
+ const guideTab=document.createElement('button');guideTab.type='button';guideTab.dataset.tab='guest-guide';guideTab.setAttribute('aria-label','Instructions');guideTab.setAttribute('aria-pressed','false');guideTab.setAttribute('aria-controls',guide.id);guideTab.innerHTML='<span class="nav-icon" aria-hidden="true">'+mobileIcon('guest-guide')+'</span><span>Instructions</span>';guideTab.onclick=()=>setTab('guest-guide');document.querySelector('.tabs').append(guideTab);
  $('guestGuideTest').onclick=()=>{setTab('chemistry');if(guestCorrection){guestStatus('Save or cancel your correction before starting a test.');return;}$('guestKind').value='chemistry';$('guestKind').dispatchEvent(new Event('change',{bubbles:true}));};$('guestGuideTrends').onclick=()=>setTab('trends');
  const logTab=document.querySelector('.tabs [data-tab="chemistry"]');logTab.querySelector('span:last-child').textContent='Log';logTab.setAttribute('aria-label','Log guest activity');
  for(const id of Object.values(CHART_BOUNDS).flatMap(v=>v.ids))if($(id))$(id).disabled=true;
@@ -4396,7 +4487,7 @@ function setupGuestMode(){
  const connection=document.createElement('details');connection.id='guestConnection';connection.innerHTML='<summary>Access &amp; connection</summary><p class="help">Internet is needed to save. Entries sync to the owner’s private history.</p>';connection.append($('guestExpiry'),$('guestRefresh'),panel.querySelector('a[href="/guest/logout"]'));panel.append(connection);
  const recent=document.createElement('details');recent.id='guestRecent';recent.innerHTML='<summary>Your recent entries</summary>';const recentTitle=$('guestOwnEntries').previousElementSibling;if(recentTitle?.tagName==='H3')recentTitle.remove();recent.append($('guestOwnEntries'));panel.append(recent);
  const activities=document.createElement('div');activities.className='three';activities.id='guestActivities';activities.setAttribute('role','group');activities.setAttribute('aria-label','Activity');activities.innerHTML='<button type="button" id="guestChooseTest" data-guest-kind="chemistry">Test</button><button type="button" id="guestChooseSoak" data-guest-kind="soak">Soak</button><button type="button" id="guestChooseDose" data-guest-kind="chemical_addition" disabled>Dose</button>';$('guestKind').before(activities);$('guestKind').hidden=true;$('guestKind').labels[0].hidden=true;
- const optionalTests=document.createElement('details');optionalTests.id='guestOptionalTests';optionalTests.innerHTML='<summary>Optional · alkalinity</summary>';optionalTests.append($('guest-ta_ppm').labels[0],$('guest-ta_ppm'));$('guestTest').append(optionalTests);$('guestTest').prepend($('guest-fc_ppm').labels[0],$('guest-fc_ppm'),$('guest-ph').labels[0],$('guest-ph'));$('guestTest').querySelector('.help').textContent='Match the free chlorine and pH colors on your strip bottle.';$('guest-fc_ppm').labels[0].textContent='Free chlorine (FC · ppm)';
+ const optionalTests=document.createElement('details');optionalTests.id='guestOptionalTests';optionalTests.innerHTML='<summary>Optional · alkalinity</summary>';optionalTests.append($('guest-ta_ppm').labels[0],$('guest-ta_ppm'));$('guestTest').append(optionalTests);$('guestTest').prepend($('guest-fc_ppm').labels[0],$('guest-fc_ppm'),$('guest-ph').labels[0],$('guest-ph'));$('guestTest').querySelector('.help').textContent='Match the strip colors to the bottle.';$('guest-fc_ppm').labels[0].textContent='Free chlorine (FC · ppm)';
  const timeBox=document.createElement('details');timeBox.id='guestTimeDetails';timeBox.innerHTML='<summary id="guestTimeSummary">Time: Now · change</summary>';$('guestAt').before(timeBox);timeBox.append($('guestAt').labels[0],$('guestAt'));const useNow=document.createElement('button');useNow.id='guestUseNow';useNow.type='button';useNow.className='secondary';useNow.textContent='Use current time';timeBox.append(useNow);
  const timeSummary=()=>{$('guestTimeSummary').textContent=guestTimeEdited||guestCorrection?'Time: '+$('guestAt').value.replace('T',' '):$('guestKind').value==='soak'?'Soak starts now · change':'Time: Now · change';};
  for(const event of ['input','change'])$('guestAt').addEventListener(event,()=>{guestTimeEdited=true;timeSummary();});useNow.onclick=()=>{guestTimeEdited=false;guestPending=null;$('guestAt').value=localNow();timeBox.open=false;timeSummary();};
@@ -5104,6 +5195,7 @@ setupWaterDashboard();
 setupOwnerReconnectUi();
 setupServiceDashboard();
 setupSoakEntry();
+setupMobileFinish();
 render=uiPerformanceScope(render);
 updateExpandedChart=uiPerformanceScope(updateExpandedChart);
 openExpandedChart=uiPerformanceScope(openExpandedChart);
