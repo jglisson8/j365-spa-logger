@@ -24,7 +24,7 @@ function setupTestDoseUi(){
     let row=[...$('doses').children].find(row=>row.classList.contains('dose-row')&&!row.querySelector('.amount').value);
     if(!row){addDose();row=$('doses').lastElementChild;}
     // Returning users can pick their usual quantity without opening a keypad.
-    reveal(row.querySelector('[data-dose-shortcut]')||row.querySelector('.amount'));
+    reveal(row.querySelector('[data-usual],[data-dose-shortcut]')||row.querySelector('[data-dose-role][aria-pressed=true]')||row.querySelector('.amount'));
   };
   const decorateRow=row=>{
     if(!row||row.dataset.entryCard)return;

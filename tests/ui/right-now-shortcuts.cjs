@@ -26,11 +26,28 @@ assert.equal($('nextActions').querySelector('[data-current-parameter="ph"] .esti
 assert.ok(untouched);
 run("addDose('7.5% liquid bleach')");
 const manual=$('doses').lastElementChild,amount=manual.querySelector('.amount'),unit=manual.querySelector('.unit');
+assert.equal(manual.querySelectorAll('[data-dose-role]').length,3);
+const pick=role=>manual.querySelector('[data-dose-role="'+role+'"]').click();
+const effect=()=>manual.querySelector('.dose-effect').textContent;
+const prior=run('JSON.stringify(read())');
+for(const [role,pattern] of [['acid',/TA ≈−7.5 ppm.*pH ↓/],['baking',/TA ≈\+11.5 ppm/]]){
+ pick(role);
+ assert.equal(amount.value,'');assert.equal(effect(),'');
+ const portions=manual.querySelectorAll('[data-solid-portion]');
+ assert.deepEqual([...portions].map(b=>b.textContent),['1 tbsp','2 tbsp','3 tbsp']);
+ portions[1].click();assert.equal(amount.value,'2');assert.equal(unit.value,'tbsp');
+ assert.match(effect(),pattern);
+}
+pick('bleach');assert.equal(amount.value,'');assert.equal(effect(),'');
+assert.equal(run('JSON.stringify(read())'),prior);
 assert.deepEqual([...manual.querySelectorAll('[data-common-dose]')].map(b=>b.textContent),['¼ cup','⅓ cup','½ cup']);
 manual.querySelectorAll('[data-common-dose]')[1].click();
+assert.match(effect(),/FC ≈\+/);
+const cupEffect=effect();
 assert.equal(Number(amount.value),1/3);assert.equal(unit.value,'cup');
 assert.equal(manual.querySelector('.fraction-label').textContent,'⅓');
 unit.value='tbsp';unit.dispatchEvent(new w.Event('change',{bubbles:true}));
+assert.notEqual(effect(),cupEffect);
 assert.equal(Number(amount.value),1/3);
 amount.value='.333';amount.dispatchEvent(new w.Event('input',{bubbles:true}));
 assert.ok(!manual.querySelector('.fraction-label')?.textContent,'Never round a typed .333 into an exact third');

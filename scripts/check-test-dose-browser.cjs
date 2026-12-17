@@ -18,7 +18,7 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await page.goto('https://spa.test/');await page.locator('[data-tab="chemistry"]').tap();
    assert.equal(await page.evaluate(()=>appHasUnsavedWork()),false);
    assert.equal(await page.locator('#chemistryForm').isVisible(),false,'Overview has no empty form or Save bar');
-   await page.locator('#quickLogDose').tap();await page.evaluate(()=>document.getElementById('quickLogDose').click());assert.equal(await page.locator('#doses .dose-row').count(),1);assert.equal(await page.locator('#doses .amount').evaluate(el=>el===document.activeElement),true);
+   await page.locator('#quickLogDose').tap();await page.evaluate(()=>document.getElementById('quickLogDose').click());assert.equal(await page.locator('#doses .dose-row').count(),1);assert.equal(await page.locator('#doses [data-dose-role="bleach"]').evaluate(el=>el===document.activeElement),true,'First-time dose opens on product buttons without a keypad');
    assert.equal(await page.locator('#entryMeasurements').isVisible(),false,'Dose only opens directly to actual addition controls');
    for(const field of ['.product','.unit'])assert.ok((await page.locator('#doses '+field).boundingBox()).height>=44,'Native dose selectors retain phone-sized touch targets');
    await page.locator('#doses .amount').fill('.333');await page.locator('#doses .unit').selectOption('cup');
@@ -54,6 +54,14 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    const actual=await page.evaluate(()=>activeEvents().at(-1));
    assert.equal(actual.amount,1/3);assert.equal(actual.unit,'cup');assert.equal(actual.type,'chemical_addition');
    assert.match(await page.locator('#appSaveNotice').textContent(),/⅓ cup/);
+   await page.locator('#quickLogDose').tap();
+   await page.locator('[data-dose-role="acid"]').tap();
+   await page.locator('[data-solid-portion]').nth(1).tap();
+   assert.equal(await page.evaluate(()=>activeEvents().length),2);
+   await save.tap();
+   const acid=await page.evaluate(()=>activeEvents().at(-1));
+   assert.deepEqual([acid.product_profile.id,acid.amount,acid.unit],['legacy-acid',2,'tbsp']);
+   assert.equal(await page.evaluate(()=>activeEvents().length),3);
    await page.setViewportSize({width:852,height:393});await page.locator('#quickLogDose').tap();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal overflow in landscape');
    await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-entry-landscape.png')});

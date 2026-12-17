@@ -44,6 +44,30 @@ function recentDoseAmounts(events,profile,now=Date.now()){
   }
   return [...groups.values()].sort((a,b)=>b.count-a.count||b.at-a.at).slice(0,3);
 }
+// Preview the isolated theoretical change, not a post-mixing measurement or
+// a dose recommendation. Use the same frozen profile and fill as the log.
+function draftDoseEffect(row,events){
+  const amount=Number(row.querySelector('.amount').value);
+  if(!(amount>0&&amount<=100000))return '';
+  let profile;
+  try{profile=JSON.parse(row.dataset.productProfile||'null');}catch{return '';}
+  if(!profile)return '';
+  const date=row.dataset.doseDate||$('chemistryForm').querySelector('.date').value;
+  const timestamp=date+'T'+row.querySelector('.doseTime').value;
+  if(!Number.isFinite(SpaTime.parse(timestamp)))return '';
+  const dose={type:'chemical_addition',timestamp,amount,unit:row.querySelector('.unit').value,
+    ...productIdentity(row.querySelector('.product').value,profile)};
+  const change=(key,n)=>key+' ≈'+(n<0?'−':'+')+(Math.abs(n)<.05?'<0.05':Math.abs(n).toFixed(1))+' ppm';
+  if(profile.family==='hypochlorite'){
+    const fc=bleachDosePpm(dose,events)?.ppm;
+    if(Number.isFinite(fc))return change('FC',fc);
+  }
+  if(['bisulfate','bicarbonate'].includes(profile.family)){
+    const ta=theoreticalTaChange(dose,events);
+    if(Number.isFinite(ta))return change('TA',ta)+(profile.family==='bisulfate'?' · pH ↓':'');
+  }
+  return '';
+}
 function setupQuickCareUi(){
   if(typeof document==='undefined'||!document.querySelector||!$('chemistryForm'))return;
   // Keep the native numeric input authoritative; show the exact fraction only
@@ -64,13 +88,63 @@ function setupQuickCareUi(){
     for(const field of [amount,unit])for(const event of ['input','change','blur'])field.addEventListener(event,update);
     amount._refreshPortion=update;update();
   }
+  function bindQuickProducts(row,events){
+    const select=row.querySelector('.product'),amount=row.querySelector('.amount');
+    let group=row.querySelector('.dose-products');
+    if(!group){
+      group=document.createElement('div');group.className='dose-products';
+      group.setAttribute('role','group');group.setAttribute('aria-label','Quick products');
+      select.before(group);select.setAttribute('aria-label','All products');
+      const effect=document.createElement('div');effect.className='dose-effect';effect.setAttribute('aria-live','polite');
+      amount.closest('.two').after(effect);
+      // Never transfer a preset to another chemical via the full product list.
+      // A manually typed custom quantity retains the existing editor behavior.
+      select.addEventListener('change',()=>{
+        if(row.dataset.portionProduct&&select.value!==row.dataset.portionProduct){
+          amount.value='';delete row.dataset.portionProduct;
+        }
+      });
+      row.addEventListener('input',e=>{
+        if(e.target.matches('.amount,.unit'))delete row.dataset.portionProduct;
+      });
+      group.onclick=e=>{
+        const button=e.target.closest('[data-dose-role]');
+        if(!button||button.value===select.value)return;
+        select.value=button.value;
+        amount.value='';
+        row.querySelector('.unit').value=button.dataset.doseRole==='bleach'?'cup':'tbsp';
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+    }
+    const choices=[['bleach','Bleach'],['acid','Spa Down'],['baking','Baking soda']].flatMap(([role,label])=>{
+      const p=productForRole(role);
+      if(!p||![...select.options].some(o=>o.value===productChoice(p)))return [];
+      return [{role,label:p.legacy_reference?label:p.name,value:productChoice(p)}];
+    });
+    const signature=JSON.stringify(choices);
+    if(group.dataset.signature!==signature){
+      group.dataset.signature=signature;
+      group.replaceChildren(...choices.map(({role,label,value})=>{
+        const button=document.createElement('button');button.type='button';button.className='secondary';
+        button.dataset.doseRole=role;button.textContent=label;button.value=value;return button;
+      }));
+    }
+    for(const b of group.children)b.setAttribute('aria-pressed',String(b.value===select.value));
+    group.hidden=!!row.dataset.calculation;
+    row.querySelector('.dose-effect').textContent=draftDoseEffect(row,events);
+  }
   const attach=(host,profile,amount,unit,events)=>{
     bindAmount(host,amount,unit);
+    const manual=host.classList.contains('dose-row')&&!guestPage();
+    if(manual)bindQuickProducts(host,events);
     const recent=recentDoseAmounts(events,profile).filter(o=>[...unit.options].some(u=>u.value===o.unit));
-    const common=profile?.id==='legacy-bleach'&&profile.legacy_reference?[.25,1/3,.5]:[];
-    const options=common.map(amount=>({amount,unit:'cup',label:doseShortcutLabel(amount,'cup'),common:true,
-      count:recent.find(o=>o.unit==='cup'&&o.amount===amount)?.count}));
-    options.push(...recent.filter(o=>o.unit!=='cup'||!common.includes(o.amount)));
+    const solid=manual&&profile?.legacy_reference&&['legacy-acid','legacy-baking'].includes(profile.id);
+    const common=solid?[1,2,3]:profile?.id==='legacy-bleach'&&profile.legacy_reference?[.25,1/3,.5]:[];
+    const portionUnit=solid?'tbsp':'cup';
+    const options=common.map(amount=>({amount,unit:portionUnit,label:doseShortcutLabel(amount,portionUnit),common:true,
+      count:recent.find(o=>o.unit===portionUnit&&o.amount===amount)?.count}));
+    options.push(...recent.filter(o=>o.unit!==portionUnit||!common.includes(o.amount)));
+    if(manual&&recent[0]?.count>=2)options.find(o=>o.label===recent[0].label).usual=true;
     const signature=JSON.stringify(options);
     let box=host.querySelector('.recent-dose-amounts');
     if(box?.dataset.signature===signature){amount._refreshPortion();return;}
@@ -80,9 +154,18 @@ function setupQuickCareUi(){
     const buttons=document.createElement('div');buttons.className='dose-shortcut-buttons';
     for(const option of options){const button=document.createElement('button');button.type='button';button.className='secondary';
       if(option.count)button.dataset.doseShortcut='true';
-      if(option.common)button.dataset.commonDose='true';
+      if(option.common)button.dataset[solid?'solidPortion':'commonDose']='true';
+      if(option.usual){button.dataset.usual='true';button.setAttribute('aria-label',option.label+', most used');}
       button.dataset.portion=String(option.amount);button.dataset.unit=option.unit;button.textContent=option.label;
-      button.onclick=()=>{amount.blur();unit.value=option.unit;amount.value=option.amount;for(const field of [unit,amount]){field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}};buttons.append(button);
+      button.onclick=()=>{
+        amount.blur();unit.value=option.unit;amount.value=option.amount;
+        for(const field of [unit,amount]){
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+          field.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+        if(manual)host.dataset.portionProduct=host.querySelector('.product').value;
+      };
+      buttons.append(button);
     }
     box.append(buttons);amount.closest('.two').before(box);amount._refreshPortion();
   };
@@ -102,6 +185,12 @@ function setupQuickCareUi(){
     refresh();return result;
   };
   const portions=document.createElement('style');portions.textContent=`
+  .app-ui .dose-products:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:0 0 7px}
+  .app-ui .dose-products button{margin:0;padding:6px 2px;font-size:13px;min-height:44px;overflow-wrap:anywhere}
+  .app-ui .dose-products [aria-pressed=true]{background:#78d6c1;color:#09222a;border-color:#78d6c1}
+  .app-ui .dose-effect:not(:empty){margin:8px 0;color:#92dfcf;font-size:14px}
+  .app-ui .dose-effect:not(:empty):before{content:'Effect · ';color:#aec6d0}
+  .app-ui [data-usual]:after{content:'Most used';display:block;font-size:11px;color:#9de1d5}
   .dose-number{position:relative}
   .dose-number .fraction-label{display:none}
   .dose-number input.fractional:not(:focus){color:transparent;-webkit-text-fill-color:transparent}
@@ -112,6 +201,17 @@ function setupQuickCareUi(){
   .app-ui #calculatedDoseConfirm .dose-origin{font-size:13px;color:#a8c7d2;margin:4px 0 10px}
   `;document.head.append(portions);
   $('chemistryForm').addEventListener('change',e=>{if(e.target.matches('.product'))refresh();});
+  const updateEffect=e=>{
+    if(!e.target.matches('.amount,.unit,.doseTime,.date'))return;
+    const row=e.target.closest('.dose-row'),rows=row?[row]:[...$('doses').children];
+    if(!rows.length)return;
+    const events=activeEvents();
+    for(const r of rows){
+      const effect=r.querySelector('.dose-effect');
+      if(effect)effect.textContent=draftDoseEffect(r,events);
+    }
+  };
+  for(const type of ['input','change'])$('chemistryForm').addEventListener(type,updateEffect);
   const renderBefore=render;render=function(...args){const result=renderBefore(...args);refresh();return result;};
   // An app left open must not keep yesterday's "right now" values/ages.
   // Update this panel only; never rebuild the form or interrupt a focused action.

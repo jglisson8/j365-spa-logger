@@ -133,6 +133,14 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.equal(await row.locator('.amount').inputValue(),String(1/3));assert.equal(await row.locator('.unit').inputValue(),'cup');assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),before);
    await row.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-quick-care-shortcuts.png')});
    await row.locator('.product').selectOption('Leisure Time Spa Down');assert.equal(await row.locator('[data-dose-shortcut]').count(),0);
+   assert.equal(await row.locator('.amount').inputValue(),'');
+   await row.locator('[data-solid-portion]').nth(1).tap();
+   assert.match(await row.locator('.dose-effect').textContent(),/TA ≈−.*pH ↓/);
+   await row.locator('[data-dose-role="baking"]').tap();
+   assert.equal(await row.locator('.amount').inputValue(),'');
+   await row.locator('[data-solid-portion]').nth(2).tap();
+   assert.equal(await row.locator('.unit').inputValue(),'tbsp');
+   assert.match(await row.locator('.dose-effect').textContent(),/TA ≈\+/);
    await page.setViewportSize({width:852,height:393});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),before);assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
    console.log('PASS '+engine+': current-value tiles, sample ages, all-clear guidance, direct pH trend, exact recent-dose shortcut, product isolation and no writes');await context.close();
