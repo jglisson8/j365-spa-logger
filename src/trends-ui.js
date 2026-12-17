@@ -13,7 +13,8 @@ function decorateTrendPlot(card,svg,meta,expanded){
   }
   if(expanded){
     const legend=card.querySelector('.chart-key');
-    legend.querySelector('summary').textContent='Chart key · targets';
+    legend.querySelector('summary').textContent='Chart key · targets · stats';
+    legend.querySelector('.key-items').insertAdjacentHTML('afterbegin','<details class="trend-stats-panel"><summary>Statistics</summary>'+trendStatsHtml(meta,now)+'</details>');
     legend.querySelector('.key-items').insertAdjacentHTML('afterbegin','<span class="key-item"><i style="background:#284746;width:22px;height:11px"></i>Target range</span>');
     return;
   }
@@ -55,6 +56,7 @@ function decorateTrendPlot(card,svg,meta,expanded){
     }
   }
   header.after(svg);
+  svg.insertAdjacentHTML('afterend','<details class="trend-stats-panel"><summary>Statistics</summary>'+trendStatsHtml(meta,now)+'</details>');
   const info=card.querySelector('.chart-model-details'),basis=card.querySelector('.forecast-basis');
   if(basis&&info)info.append(basis);
 }
@@ -66,6 +68,7 @@ function setupTrendScreen(){
   tab.prepend(row);row.append(tab.querySelector('h2'),windowSelect);
   const guide=tab.querySelector('p.help');
   if(guide&&guide.textContent.startsWith('Samples,'))guide.remove();
+  setupWaterInsights(charts);
   charts.insertAdjacentHTML('beforebegin','<div class="trend-guide"><span>History</span><span>Forecast ≈</span><span>Now</span><span>Target</span></div>');
   const settings=$('trendActivity').closest('details');
   if(settings)charts.after(settings);
@@ -91,6 +94,21 @@ function setupTrendScreen(){
   $('chartScaleMode').addEventListener('change',syncScaleFields,true);
   const style=document.createElement('style');
   style.textContent=`
+  .trend-stats-panel{margin:0;border-top:1px solid #2d4854}
+  .trend-stats-panel summary{color:#9de1d5;cursor:pointer;font-size:13px;min-height:44px;padding:12px 0}
+  .trend-stats{flex:1 0 100%;font-size:13px;color:#c4dae3;line-height:1.5;white-space:normal;padding-bottom:6px}
+  .trend-stats small{display:block;font-size:12px;color:#a1bac6;margin-top:5px}
+  .stats-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}
+  .stats-row span{padding:6px 9px;background:#0f202b;border-radius:8px;font-size:12px}
+  .stats-row b{display:block;font-size:17px;color:#e7f9f5;font-variant-numeric:tabular-nums}
+  #chartViewer .chart-key .trend-stats-panel{flex:1 0 100%;margin:0}
+  #chartViewer .chart-key .trend-stats-panel summary{padding:6px;min-height:44px}
+  #chartViewer #expandedChart .chart-key[open]:has(.trend-stats-panel[open]) .key-items{max-height:40dvh;overflow-y:auto}
+  #waterInsights{background:#122731;border:1px solid #304d56;border-radius:13px;margin:9px 0;padding:0 12px}
+  #waterInsights summary{color:#a1ead9;font-size:14px;cursor:pointer;padding:12px 0;min-height:44px}
+  #waterInsights>div>div{display:grid;grid-template-columns:1fr auto;gap:3px 8px;border-top:1px solid #304d56;padding:10px 0;font-size:14px}
+  #waterInsights b{font-variant-numeric:tabular-nums;color:#a1ead9}
+  #waterInsights small{grid-column:1/-1;font-size:12px;color:#b3c9d3;line-height:1.45}
   #tab-trends{padding:10px;background:transparent;border:none;box-shadow:none}
   .app-ui .tabs button[data-tab="trends"].active{background:#214940!important;color:#a5f2dc!important}
   #tab-trends>label[for=trendWindow],.chart-quick-controls label[for=chartScaleMode]{display:none}
@@ -104,18 +122,18 @@ function setupTrendScreen(){
   .trend-guide span:last-child:before{height:9px;background:#284746;border:0}
   .app-ui #trendCharts .trend-card{padding:4px 12px 9px;background:#142630;border:1px solid #2d4854;border-radius:15px;margin:0 0 9px}
   .app-ui #trendCharts .trend-head h3{font-size:15px;padding:0;margin:0;flex:1}
-  .app-ui #trendCharts .chart-summary{margin:0;font-size:16px;max-width:55%;line-height:1.2}
+  .app-ui #trendCharts .chart-summary{margin:0;font-size:16px;font-variant-numeric:tabular-nums;max-width:55%;line-height:1.2}
   .trend-direction{color:#90dfce}
-  .app-ui #trendCharts .trend-head [data-expand-chart]{position:static;width:40px;padding:0;background:none;border:none;font-size:20px;color:#92dfcf}
+  .app-ui #trendCharts .trend-head [data-expand-chart]{position:static;width:44px;min-height:44px;padding:0;background:none;border:none;font-size:20px;color:#92dfcf}
   .trend-head [data-expand-chart]:after{content:'';position:absolute;inset:0 0 auto;height:44px}
   .app-ui #trendCharts svg[data-trend-view]{height:200px;display:block;margin:0;padding:0;background:none;border:0}
   #trendCharts .chart-model-details,#trendCharts .chart-edge-limits{display:none}
   #trendCharts .chart-key{margin:5px 0 0}
-  #trendCharts .chart-key summary{font-size:12px;min-height:32px;padding:7px 0;color:#9de1d5}
+  #trendCharts .chart-key summary{font-size:13px;min-height:44px;padding:12px 0;color:#9de1d5}
   #trendCharts .chart-key .key-items [hidden]{display:none}
   #trendCharts [data-chart-bound]{opacity:.85}
   #trendCharts [data-axis-tick=minor]{stroke:#314e5d}
-  #trendCharts .chart-targets,#trendCharts .chart-warning{font-size:12px;line-height:1.35;margin:4px 0 0}
+  #trendCharts .chart-targets,#trendCharts .chart-warning{font-size:13px;line-height:1.45;margin:4px 0 0}
   .app-ui #trendCharts .chart-readout{display:none}
   .app-ui #trendCharts .trend-card:has([data-inspection-marker]) .chart-readout{display:flex;position:absolute;top:0;left:0;right:0;margin:0;pointer-events:none}
   .app-chart-screen .chart-quick-controls button{flex:1;padding:5px;min-width:0}

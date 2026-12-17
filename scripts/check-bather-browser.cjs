@@ -28,6 +28,12 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    assert.match(message,/fl oz/,message);
    await panel.scrollIntoViewIfNeeded();
    await page.screenshot({path:path.join(root,'artifacts',engine+'-bather.png')});
+   await page.locator('[data-tab="trends"]').tap();
+   await page.locator('#waterInsights summary').tap({timeout:6000});
+   await page.locator('#waterInsights b').first().waitFor({timeout:5000});
+   assert.match(await page.locator('#waterInsights').innerText(),/15-minute solo soak/);
+   assert.ok(await page.locator('#waterInsights').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+   await page.screenshot({path:path.join(root,'artifacts',engine+'-insights.png')});
    assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),JSON.stringify(rows));
    assert.deepEqual(errors,[]);
    console.log('PASS '+engine+' calibrated post-soak calculator, no automatic dose');

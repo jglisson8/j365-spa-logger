@@ -132,14 +132,21 @@ body.app-ui:has(#tab-chemistry:not([hidden]) .dashboard-actions):not(.water-entr
  --water-mint:#88deca;--water-dim:#acc5ce;--water-line:#294350;
  padding-top:max(10px,env(safe-area-inset-top));
 }
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) .brand{margin:0;min-height:46px;gap:9px}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) .brand .logo-mark{width:52px!important;height:44px!important}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) .brand h1{font-size:21px}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) .brand-model{display:none}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden]))>.status:not(:has(.is-sign-in)){margin:-46px 0 0 auto;width:fit-content;max-width:34%;min-height:46px}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden])) #spaContext{padding:3px 0 8px;gap:2px 12px;margin-bottom:6px;font-size:12px;line-height:1.5;align-items:center}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not([open]) summary{min-height:32px;display:flex;align-items:center}
-body:has(#tab-chemistry:not([hidden]) .dashboard-actions) #headerMaintenance:not([open]) summary:after{content:' ›';margin-left:6px}
+body.app-ui:not(.guest-mode):has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden]),#tab-history:not([hidden]),#tab-maintenance:not([hidden])) .brand{margin:0;min-height:46px;gap:9px}
+body.app-ui:not(.guest-mode):has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden]),#tab-history:not([hidden]),#tab-maintenance:not([hidden])) .brand .logo-mark{width:var(--brand-size,52px)!important;height:44px!important}
+body.app-ui:not(.guest-mode):has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden]),#tab-history:not([hidden]),#tab-maintenance:not([hidden])) .brand h1{font-size:var(--brand-title,21px)}
+body.app-ui:not(.guest-mode):has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden]),#tab-history:not([hidden]),#tab-maintenance:not([hidden])) .brand-model{display:none}
+body.app-ui:not(.guest-mode):has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden]),#tab-history:not([hidden]),#tab-maintenance:not([hidden]))>.status:not(:has(.is-sign-in)){margin:-46px 0 0 auto;width:fit-content;max-width:max(130px,34%);padding-inline:0;min-height:46px}
+body.app-ui:not(.guest-mode):has(#tab-chemistry:not([hidden]) .dashboard-actions,#tab-trends:not([hidden]),#tab-soak:not([hidden]),#tab-history:not([hidden]),#tab-maintenance:not([hidden])) #spaContext{padding:3px 0 2px;gap:2px 12px;margin-bottom:6px;font-size:12px;line-height:1.5;align-items:center}
+body.app-ui:not(.guest-mode) #headerMaintenance>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:13px}
+body.app-ui:not(.guest-mode) #headerMaintenance[open]>summary:after{content:' ▾';margin-left:6px}
+body.app-ui:not(.guest-mode) #headerMaintenance>summary::-webkit-details-marker{display:none}
+body.app-ui:not(.guest-mode) #syncState{text-wrap:wrap;overflow-wrap:anywhere;padding-inline:5px}
+@media(max-width:359px){
+ body.app-ui{--brand-size:34px;--brand-title:17px}
+
+}
+body.app-ui:not(.guest-mode) #headerMaintenance:not([open]) summary:after{content:' ›';margin-left:6px}
 .app-ui:not(.water-entry-open) #tab-chemistry:has(.dashboard-actions){padding:0;background:transparent;border:0;box-shadow:none}
 .app-ui #nextActions:has(.dashboard-actions){margin:0;padding:6px 0;background:none;border:0}
 #nextActions:has(.dashboard-actions)>.current-estimates{margin:0;gap:7px}
