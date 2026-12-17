@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.90.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.91.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -2410,7 +2410,7 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   for(const name of ['pointerup','pointercancel'])plot.addEventListener(name,e=>{fingers.delete(e.pointerId);if(fingers.size<2&&pinch){const changed=pinch.changed;pinch=null;plot.querySelector('svg g[clip-path]')?.style.removeProperty('transform');if(changed)updateExpandedChart();}});
   // History remains backed by original entries; the sheet delegates existing actions.
   const sheet=document.createElement('dialog');sheet.id='historySheet';sheet.className='app-sheet';sheet.innerHTML='<button type="button" class="secondary sheet-close">Close</button><h2>Entry details</h2><div id="historySheetBody"></div>';document.body.append(sheet);sheet.querySelector('button').onclick=()=>sheet.close();let originalEntry=null,selectedHistoryId=null;
-  const populateHistorySheet=entry=>{originalEntry=entry;const summary=entry.querySelector('summary'),title=summary.cloneNode(true);title.querySelector('time')?.remove();const action=entry.querySelector('[data-edit],[data-remove-record],[data-restore-record]');selectedHistoryId=action?.dataset.edit||action?.dataset.removeRecord||action?.dataset.restoreRecord||null;$('historySheetBody').innerHTML='<p class="help">'+esc(summary.dataset.timestamp||summary.querySelector('time')?.textContent||'')+'</p>'+[...summary.parentElement.children].filter(c=>c!==summary).map(c=>c.outerHTML).join('');sheet.querySelector('h2').textContent=summary.dataset.title||title.textContent;};
+  const populateHistorySheet=entry=>{originalEntry=entry;const summary=entry.querySelector('summary'),title=summary.cloneNode(true);title.querySelector('time')?.remove();const action=entry.querySelector('[data-edit],[data-remove-record],[data-restore-record]');selectedHistoryId=action?.dataset.edit||action?.dataset.removeRecord||action?.dataset.restoreRecord||null;$('historySheetBody').innerHTML='<p class="help">'+esc(summary.dataset.timestamp||summary.querySelector('time')?.textContent||'')+'</p>'+historyDoseDetails(selectedHistoryId)+[...summary.parentElement.children].filter(c=>c!==summary).map(c=>c.outerHTML).join('');sheet.querySelector('h2').textContent=summary.dataset.title||title.textContent;};
   const refreshHistorySheet=()=>{if(!sheet.open||!selectedHistoryId)return;const records=read(),seen=new Set();while(!seen.has(selectedHistoryId)){seen.add(selectedHistoryId);const replacement=records.find(e=>e.supersedes_event_id===selectedHistoryId);if(!replacement)break;selectedHistoryId=replacement.id;}const entry=[...$('history').querySelectorAll('.entry')].find(e=>[...e.querySelectorAll('[data-edit],[data-remove-record],[data-restore-record]')].some(b=>(b.dataset.edit||b.dataset.removeRecord||b.dataset.restoreRecord)===selectedHistoryId));if(entry)populateHistorySheet(entry);else{$('historySheetBody').textContent='This entry changed. Close and reopen it from History.';originalEntry=null;}};
   $('history').addEventListener('click',e=>{const summary=e.target.closest('summary');if(!summary||!summary.closest('.entry'))return;e.preventDefault();populateHistorySheet(summary.closest('.entry'));sheet.showModal();});
   sheet.addEventListener('click',e=>{const action=e.target.closest('[data-edit],[data-remove-record],[data-restore-record]');if(!action||!originalEntry)return;const match=[...originalEntry.querySelectorAll('button')].find(b=>b.outerHTML===action.outerHTML);if(match){match.click();if(!action.hasAttribute('data-edit'))sheet.close();}});
@@ -4004,6 +4004,99 @@ function setupHistoryFilters(){
  const oldRender=render;render=function(){oldRender();refresh();};
  const style=document.createElement('style');style.textContent='#historyFilters{margin:0 0 12px;padding:12px}#historyFilters label{font-size:12px;margin:0 0 5px}#historyFilters select{min-height:44px;font-size:14px;padding:10px}#historyFilters .history-filter-main{display:flex;align-items:flex-end;gap:10px}#historyFilters .history-filter-main>div{flex:1;min-width:0}#clearHistoryFilters{min-height:44px;font-size:12px;flex:none}#historyFilters .history-subfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:10px}#historyFilterCount{margin-bottom:0}#historyLoadMore{display:block;margin:0 auto 18px}';document.head.append(style);render();
 }
+// History only: theoretical dose change and a separately validated forecast
+// at the next test. Never rerun today's model and call it a saved prediction.
+function historyDoseKeys(dose){
+ if(dose.type!=='chemical_addition'||dose.historical||dose.tablet_dispenser||!Number.isFinite(modelTime(dose)))return [];
+ const kind=historyAdditionKind(dose);
+ return kind==='chlorine'?['fc_ppm']:kind==='acid'?['ph','ta_ppm']:kind==='bicarbonate'?['ta_ppm','ph']:[];
+}
+function historyElapsed(ms){
+ const m=Math.floor(ms/60000);
+ if(m<1)return '<1 min';
+ return [m>=1440?Math.floor(m/1440)+' d':'',m%1440>=60?Math.floor(m%1440/60)+' h':'',m%60?m%60+' min':''].filter(Boolean).join(' ');
+}
+function historyDoseFollowups(records){
+ // Index the full active log once, independent of History filters/pagination.
+ const next=new Map(),labels=new Map(),now=Date.now();
+ const replaced=new Set(records.map(e=>e.supersedes_event_id));
+ const active=records.filter(e=>!replaced.has(e.id)&&!e.record_removal&&Number.isFinite(modelTime(e))&&modelTime(e)<=now);
+ for(const e of active.sort(timelineOrder).reverse()){
+  if(e.type==='water_change'&&e.full){next.clear();continue;}
+  if(e.historical||!e.fill_cycle_id)continue;
+  if(e.type==='chemistry'){
+   for(const key of ['fc_ppm','ph','ta_ppm'])if(Number.isFinite(e[key])||key==='ph'&&e.ph_bounds)next.set(key,e);
+  }else for(const key of historyDoseKeys(e)){
+   const test=next.get(key);
+   if(!test||test.fill_cycle_id!==e.fill_cycle_id||modelTime(test)<=modelTime(e))continue;
+   const name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key];
+   labels.set(e.id,'Next '+name+' test · '+historyElapsed(modelTime(test)-modelTime(e))+' later');break;
+  }
+ }
+ return labels;
+}
+function historyDoseDetails(id,records=read()){
+ const dose=records.find(e=>e.id===id);
+ if(!dose||!historyDoseKeys(dose).length)return '';
+ const replaced=new Set(records.map(e=>e.supersedes_event_id).filter(Boolean));
+ if(replaced.has(id)||dose.record_removal)return '';
+ const events=uniqueAerationFinishes(records.filter(e=>!replaced.has(e.id)&&!e.record_removal),records);
+ Object.defineProperty(events,'acidAudit',{value:records});
+ const now=Date.now(),at=modelTime(dose),fill=effectiveModelFill(dose,events);
+ if(!fill||at>now)return '';
+ const ordered=events.filter(e=>Number.isFinite(modelTime(e))&&modelTime(e)<=now).sort(timelineOrder);
+ const pos=ordered.indexOf(dose);
+ if(pos<0)return '';
+ // A refill is a hard stop even when a later entry retained a stale fill ID.
+ const boundary=e=>e.type==='water_change'&&e.full;
+ const past=ordered.slice(0,pos),future=ordered.slice(pos+1);
+ const start=past.findLastIndex(boundary),end=future.findIndex(boundary);
+ if(start>=0&&past[start].new_fill_cycle_id!==fill)return '';
+ const before=past.slice(start+1),after=end<0?future:future.slice(0,end);
+ const activity=e=>['chemical_addition','soak','water_change','water_top_off'].includes(e.type)||isExposure(e);
+ const panels=historyDoseKeys(dose).map(key=>{
+  const name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key],unit=key==='ph'?'':' ppm';
+  const fmt=n=>n.toFixed(key==='ph'?2:1);
+  const signed=n=>(n>0?'+':'')+fmt(n)+unit;
+  const test=e=>e.type==='chemistry'&&!e.historical&&effectiveModelFill(e,events)===fill&&
+   (Number.isFinite(e[key])||key==='ph'&&e.ph_bounds);
+  const reading=e=>{
+   const b=e.ph_bounds;
+   if(key==='ph'&&b)return b.operator?(b.operator==='>='?'≥':'>')+b.value:b.minimum+'–'+b.maximum;
+   return (isStripParameter(e,key)?'Strip ≈':'')+fmt(e[key])+unit;
+  };
+  const prev=before.findLast(test),next=after.find(test);
+  const change=key==='fc_ppm'?bleachDosePpm(dose,events)?.ppm:key==='ta_ppm'?theoreticalTaChange(dose,events):null;
+  const immediate=prev&&at-modelTime(prev)<=3600000&&!before.slice(before.indexOf(prev)+1).some(activity)
+   &&!isStripParameter(prev,key)&&Number.isFinite(prev[key])&&Number.isFinite(change)&&prev[key]+change>=0;
+  let effect=immediate?reading(prev)+' → ≈'+fmt(prev[key]+change)+unit:
+   Number.isFinite(change)?'≈'+signed(change):'';
+  if(!effect&&prev)effect='Before: '+reading(prev)+(at===modelTime(prev)?'':' · '+historyElapsed(at-modelTime(prev))+' earlier');
+  if(!effect&&!next)return '';
+  const lines=[];
+  if(effect)lines.push('<div>'+esc(effect)+(Number.isFinite(change)?' <small>theoretical</small>':'')+'</div>');
+  if(immediate&&at>modelTime(prev))lines.push('<small>Based on test '+esc(historyElapsed(at-modelTime(prev)))+' before dose</small>');
+  if(next){
+   const elapsed=modelTime(next)-at,strip=isStripParameter(next,key);
+   const intervening=after.slice(0,after.indexOf(next)).some(activity);
+   const review=elapsed>0&&!strip&&Number.isFinite(next[key])&&next.forecast_review?
+    validForecastReviews(events,key).find(r=>r.event.id===next.id):null;
+   const valid=Number.isFinite(review?.predicted)&&review.observed===next[key];
+   lines.push('<small>Next test · '+esc(elapsed?historyElapsed(elapsed)+' later':'same time')+'</small>');
+   if(valid){
+    const label=[review.review_origin==='timestamp_recalculated'?'Replayed forecast':'Forecast',
+     review.prediction_basis?.conditional?'conditional':'',review.extrapolated?'extrapolated':''].filter(Boolean).join(' · ');
+    lines.push('<div>'+label+' ≈'+fmt(review.predicted)+unit+'</div>');
+   }
+   lines.push('<div>'+(strip?'':'Measured ')+esc(reading(next))+'</div>');
+   if(valid)lines.push('<div>Measured − forecast: '+signed(next[key]-review.predicted)+'</div>');
+   else if(!strip&&Number.isFinite(next[key]))lines.push('<small>No matching forecast saved</small>');
+   if(intervening)lines.push('<small>Other activity occurred before this test. It doesn’t isolate this dose.</small>');
+  }else lines.push('<small>No later '+name+' test in this fill</small>');
+  return '<section><strong>'+name+'</strong>'+lines.join('')+'</section>';
+ }).join('');
+ return panels?'<div class="dose-results"><h3>Dose & follow-up</h3>'+panels+'</div>':'';
+}
 // Presentation only. Keep the original details, delegated actions and audit chain.
 function setupHistoryCategories(panel){
  const select=$('historyCategory'),group=document.createElement('div');
@@ -4038,6 +4131,13 @@ function setupHistoryCategories(panel){
  #history .activity-link,#history .activity-open{color:#8adccc}
  #history .activity-meta{margin-bottom:3px}
  #history .activity-link{margin-top:4px;border-left:2px solid;padding-left:6px}
+ .dose-results{border-block:1px solid #45616e;margin:12px 0;padding:12px 0;line-height:1.5;font-variant-numeric:tabular-nums}
+ .dose-results h3{font-size:16px;margin:0 0 6px}
+ .dose-results section{font-size:15px;overflow-wrap:anywhere}
+ .dose-results section+section{border-top:1px solid #34515e;margin-top:10px;padding-top:10px}
+ .dose-results strong{color:#8adccc}
+ .dose-results small{font-size:13px;color:#b8ced7}
+ .dose-results section>small{display:block;margin-top:5px}
  `;document.head.append(style);
  return group;
 }
@@ -4083,6 +4183,7 @@ function historyLinks(records){
 
 function renderHistoryTimeline(){
  const records=read(),byId=new Map(records.map(e=>[e.id,e])),links=historyLinks(records);
+ const followups=historyDoseFollowups(records);
  let last='';
  for(const entry of $('history').querySelectorAll('.entry')){
   const raw=byId.get(entry.dataset.historyId),summary=entry.querySelector('summary');
@@ -4106,12 +4207,14 @@ function renderHistoryTimeline(){
    if(e.temperature_f!=null)text+=(text?' · ':'')+e.temperature_f+'°F';
    if(e.acid_demand_drops!=null)text+=' · Acid demand: '+e.acid_demand_drops+' drops';
   }
-  summary.dataset.title=kind+' — '+original;
+  summary.dataset.title=kind+' — '+(e.type==='chemical_addition'?text:original);
   summary.dataset.timestamp=summary.querySelector('time')?.textContent||raw.timestamp;
   const meta=[kind,historyClock(raw),status].filter(Boolean).join(' · ');
   summary.innerHTML='<span class="activity-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg></span>'+
    '<span class="activity-body"><span class="activity-meta"><time datetime="'+esc(raw.timestamp)+'" hidden>'+esc(day)+'</time>'+esc(meta)+'</span>'+esc(text)+
-   (link?'<span class="activity-link">'+esc(link)+'</span>':'')+'</span><span class="activity-open">'+(edit?'Edit':restore?'Restore':'Details')+' ›</span>';
+   (link?'<span class="activity-link">'+esc(link)+'</span>':'')+
+   (followups.has(raw.id)?'<span class="activity-link">'+esc(followups.get(raw.id))+'</span>':'')+
+   '</span><span class="activity-open">'+(edit&&!historyDoseKeys(raw).length?'Edit':restore?'Restore':'Details')+' ›</span>';
  }
 }
 // Additive refill, exposure and dose-response views. Never rewrite source events.

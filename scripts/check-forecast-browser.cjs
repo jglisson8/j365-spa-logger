@@ -103,6 +103,19 @@ fs.mkdirSync(out,{recursive:true});
      if(journey.id==='ended-tablets-ph-retains-rise'&&key==='ph')await page.screenshot({path:path.join(out,name+'-tablet-ph-drift-landscape.png')});
      await page.locator('#closeChart').tap();await page.locator('#chartViewer').waitFor({state:'hidden'});await page.waitForFunction(()=>history.state?.spaDialog!=='chartViewer');await page.setViewportSize({width:393,height:852});
     }
+    if(journey.id==='post-dose-measurements-reset-all-parameters'){
+     await page.locator('[data-tab="history"]').tap();
+     await page.locator('[data-history-category="additions"]').tap();
+     const summary=page.locator('[data-history-id="qa-rounded-bleach"] summary');
+     assert.match(await summary.innerText(),/Next FC test · 14 min later/);
+     await summary.tap();
+     const panel=page.locator('#historySheetBody .dose-results');
+     assert.match(await panel.innerText(),/Measured 8.8 ppm/);
+     assert.ok(await panel.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+     await page.screenshot({path:path.join(out,name+'-dose-results.png'),animations:'disabled'});
+     await page.locator('#historySheet .sheet-close').tap();
+     await page.locator('#clearHistoryFilters').tap();
+    }
     if(journey.id==='tablet-rounded-acid-and-earlier-ta-anchor'){
      await page.locator('[data-tab="history"]').tap();
      await page.locator('#history .entry summary').first().scrollIntoViewIfNeeded();

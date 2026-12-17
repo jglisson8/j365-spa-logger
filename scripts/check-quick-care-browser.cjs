@@ -143,6 +143,26 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.match(await row.locator('.dose-effect').textContent(),/TA ≈\+/);
    await page.setViewportSize({width:852,height:393});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),before);assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+   // Isolated synthetic follow-up with the same review a real retest freezes.
+   await page.setViewportSize({width:393,height:852});
+   await page.locator('#closeWaterEntry').tap();
+   const frozen=await page.evaluate(()=>{
+    const prefix=[...activeEvents(),{id:'compare-bleach',type:'chemical_addition',fill_cycle_id:'qa-fill',timestamp:'2026-11-10T16:01',product:'7.5% liquid bleach',amount:1/3,unit:'cup'}];
+    const test={id:'compare-fc',type:'chemistry',fill_cycle_id:'qa-fill',timestamp:'2026-11-10T16:15',fc_ppm:6.8};
+    test.forecast_review=automaticForecastReview(test,prefix);
+    write([...prefix,test]);render();
+    return {expected:test.forecast_review.parameters.fc_ppm.predicted.toFixed(1),records:JSON.stringify(read())};
+   });
+   await page.locator('[data-tab="history"]').tap();
+   await page.locator('[data-history-category="additions"]').tap();
+   await page.locator('[data-history-id="compare-bleach"] summary').tap();
+   const comparison=await page.locator('#historySheetBody .dose-results').innerText();
+   assert.match(await page.locator('#historySheet h2').innerText(),/⅓ cup/);
+   assert.ok(comparison.includes('≈'+frozen.expected+' ppm'));
+   assert.match(comparison,/Measured 6.8 ppm/);assert.match(comparison,/Measured − forecast/);
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-history-comparison.png'),animations:'disabled'});
+   assert.equal(await page.evaluate(()=>JSON.stringify(read())),frozen.records);
+   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
    console.log('PASS '+engine+': current-value tiles, sample ages, all-clear guidance, direct pH trend, exact recent-dose shortcut, product isolation and no writes');await context.close();
   }finally{await browser.close();}
  }

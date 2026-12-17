@@ -32,6 +32,13 @@ function setupHistoryCategories(panel){
  #history .activity-link,#history .activity-open{color:#8adccc}
  #history .activity-meta{margin-bottom:3px}
  #history .activity-link{margin-top:4px;border-left:2px solid;padding-left:6px}
+ .dose-results{border-block:1px solid #45616e;margin:12px 0;padding:12px 0;line-height:1.5;font-variant-numeric:tabular-nums}
+ .dose-results h3{font-size:16px;margin:0 0 6px}
+ .dose-results section{font-size:15px;overflow-wrap:anywhere}
+ .dose-results section+section{border-top:1px solid #34515e;margin-top:10px;padding-top:10px}
+ .dose-results strong{color:#8adccc}
+ .dose-results small{font-size:13px;color:#b8ced7}
+ .dose-results section>small{display:block;margin-top:5px}
  `;document.head.append(style);
  return group;
 }
@@ -77,6 +84,7 @@ function historyLinks(records){
 
 function renderHistoryTimeline(){
  const records=read(),byId=new Map(records.map(e=>[e.id,e])),links=historyLinks(records);
+ const followups=historyDoseFollowups(records);
  let last='';
  for(const entry of $('history').querySelectorAll('.entry')){
   const raw=byId.get(entry.dataset.historyId),summary=entry.querySelector('summary');
@@ -100,11 +108,13 @@ function renderHistoryTimeline(){
    if(e.temperature_f!=null)text+=(text?' · ':'')+e.temperature_f+'°F';
    if(e.acid_demand_drops!=null)text+=' · Acid demand: '+e.acid_demand_drops+' drops';
   }
-  summary.dataset.title=kind+' — '+original;
+  summary.dataset.title=kind+' — '+(e.type==='chemical_addition'?text:original);
   summary.dataset.timestamp=summary.querySelector('time')?.textContent||raw.timestamp;
   const meta=[kind,historyClock(raw),status].filter(Boolean).join(' · ');
   summary.innerHTML='<span class="activity-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg></span>'+
    '<span class="activity-body"><span class="activity-meta"><time datetime="'+esc(raw.timestamp)+'" hidden>'+esc(day)+'</time>'+esc(meta)+'</span>'+esc(text)+
-   (link?'<span class="activity-link">'+esc(link)+'</span>':'')+'</span><span class="activity-open">'+(edit?'Edit':restore?'Restore':'Details')+' ›</span>';
+   (link?'<span class="activity-link">'+esc(link)+'</span>':'')+
+   (followups.has(raw.id)?'<span class="activity-link">'+esc(followups.get(raw.id))+'</span>':'')+
+   '</span><span class="activity-open">'+(edit&&!historyDoseKeys(raw).length?'Edit':restore?'Restore':'Details')+' ›</span>';
  }
 }
