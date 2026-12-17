@@ -13,7 +13,8 @@ function decorateTrendPlot(card,svg,meta,expanded){
   }
   if(key==='fc_ppm'&&p?.recovery){
     const warning=document.createElement('small');warning.className='water-recovery';
-    warning.textContent=(p.recovery.fit?recoveryEvidence(p.recovery):'Water recovery')+' · FC forecast less reliable';
+    const comparison=start<=now&&now<=end&&recoveryTrendLabel(p);
+    warning.textContent=comparison?comparison+' · Less reliable':'Water recovery · FC forecast less reliable';
     svg.before(warning);
   }
   if(expanded&&outlookView&&p){

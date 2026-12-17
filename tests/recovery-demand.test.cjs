@@ -12,6 +12,21 @@ const before=project(rows.slice(0,6),30);
 assert.equal(project(rows,30).current,before.current);
 const p=project(rows);
 assert.equal(p.recovery?.fit?.count,1);
+c.meta={key:'fc_ppm',projection:p,events:rows,start:start+26*3600000,end:c.now+3600000,plotted:[],history:{bridges:[]}};
+const stats=()=>run('trendStatsHtml(meta,now)');
+assert.match(stats(),/1 recent FC interval\b/);
+assert.match(stats(),/No timed numeric samples/);
+const label=run('recoveryTrendLabel(meta.projection)');
+assert.ok(label.includes('≈'+(Math.LN2/p.model.k).toFixed(1)+' h'));
+assert.match(label,/normal ≈12\.0 h/);
+for(const patch of [{blocked:true},{current:null},{tablet_context:{}},{recovery:null},{model:{k:0}}]){
+ c.meta.projection={...p,...patch};
+ assert.doesNotMatch(stats(),/recent FC interval/);
+}
+c.meta.projection=p;c.meta.key='ph';
+assert.doesNotMatch(stats(),/recent FC interval/);
+c.meta.key='fc_ppm';c.meta.end=c.now-3600000;
+assert.doesNotMatch(stats(),/recent FC interval/);
 assert.ok(p.model.k>before.model.k&&p.model.k<Math.log(5.49/1.4)/8);
 assert.ok(Math.abs(p.current-2.89*Math.exp(-4*p.model.k))<1e-6);
 assert.equal(p.model.intervals.length,before.model.intervals.length);

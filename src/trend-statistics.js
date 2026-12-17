@@ -35,14 +35,25 @@ function trendStatistics(meta,now,bounds){
  return {count,min:count?Math.min(...values):null,max:count?Math.max(...values):null,
   mean:count?values.reduce((a,b)=>a+b,0)/count:null,daily,covered,inside};
 }
+// Compare the active chart curve to its own unadjusted forecast, not to the
+// descriptive median of idle intervals in Water insights.
+function recoveryTrendLabel(p){
+ const fit=p?.recovery?.fit,k=p?.model?.k;
+ if(!fit||!Number.isFinite(p.current)||p.blocked||p.interruption||p.tablet_context||
+    p.soak_scenarios||p.forecast_stop!=null||!(k>fit.normalK&&fit.normalK>0)||!Number.isFinite(k))return '';
+ const hours=rate=>'≈'+(Math.LN2/rate).toFixed(1)+' h';
+ return 'Recovery half-life '+hours(k)+' · normal '+hours(fit.normalK);
+}
 function trendStatsHtml(meta,now){
  const s=trendStatistics(meta,now,chartBounds(meta.key));
- if(!s.count&&!s.covered)return '<div class="trend-stats">No timed numeric samples in this window.</div>';
+ const recovery=meta.key==='fc_ppm'&&meta.start<=now&&now<=meta.end&&recoveryTrendLabel(meta.projection)
+  ?'<div class="trend-stats"><b>'+esc(recoveryEvidence(meta.projection.recovery))+'</b><small>Forecast only. Half-life is the time for FC to fall by half without further use or dosing. Normal uses the same model without the recovery adjustment.</small></div>':'';
+ if(!s.count&&!s.covered)return recovery+'<div class="trend-stats">No timed numeric samples in this window.</div>';
  const digits=meta.key==='ph'?2:1,unit=meta.key==='ph'?'':' ppm';
  const fmt=n=>n==null?'—':n.toFixed(digits);
  const duration=ms=>ms<3600000?Math.round(ms/60000)+' min':(ms/3600000).toFixed(1)+' h';
  const items=[['Low',fmt(s.min)],['Average',fmt(s.mean)],['High',fmt(s.max)]];
- return '<div class="trend-stats"><div>'+s.count+' timed sample'+(s.count===1?'':'s')+unit.replace(' ppm',' · ppm')+'</div><div class="stats-row">'+
+ return recovery+'<div class="trend-stats"><div>'+s.count+' timed sample'+(s.count===1?'':'s')+unit.replace(' ppm',' · ppm')+'</div><div class="stats-row">'+
   items.map(([title,n])=>'<span>'+title+'<b>'+n+'</b></span>').join('')+'</div>'+
   (s.covered?'<div>In target ≈'+Math.round(100*s.inside/s.covered)+'% · '+duration(s.inside)+' of '+duration(s.covered)+' covered</div>':'')+
   (s.daily!=null?'<div>Net change · '+(s.daily>0?'+':'')+fmt(s.daily)+unit+'/day</div>':'')+
