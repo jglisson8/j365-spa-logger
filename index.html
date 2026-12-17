@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.101.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.104.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -849,7 +849,7 @@ function fcIncompleteSoak(events,soak,latest,points,model,historicalPrior){
  return fcInterrupted(events,soak,latest,points,model,historicalPrior,'Incomplete soak ('+missing.join(', ')+') invalidates the estimate after that point. Update the soak or log a new FC test.');
 }
 function fcProjection(events,now=Date.now()){const p=tabletFcProjection(events,now),recovery=waterRecovery(events,now,parameterFrameworkFill(events,now));return recovery&&p?{...p,recovery:p.model?.recoveryFit&&!p.interruption&&!p.tablet_context?{...recovery,fit:p.model.recoveryFit}:recovery}:p;}
-function fcProjectionCore(events,now=Date.now()){
+function fcProjectionCore(events,now=Date.now(),{useRecovery=true}={}){
  events=elapsedAerationView(events,now);
  const fill=fillAtTime(events,new Date(now).toISOString());
  const latest=events.filter(e=>e.type==='chemistry'&&!e.historical&&Number.isFinite(e.fc_ppm)&&modelTime(e)!=null&&modelTime(e)<=now&&(!fill||effectiveModelFill(e,events)===fill)).sort(timelineOrder).at(-1);if(!latest)return {status:'Log a timed FC measurement for this fill to start an estimate.'};
@@ -867,7 +867,7 @@ function fcProjectionCore(events,now=Date.now()){
   }
  }
  if(!(model.k>0))return fcWithoutDecay(latest,following,events);
- const calibration=bleachCalibration(events.filter(e=>(isCondition(e)||effectiveModelFill(e,events)===effectiveModelFill(latest,events))&&chartTime(e)<=now),model);let value=latest.fc_ppm,t=start,doseBased=false,count=0,phAdjusted=false,soakBased=false;const soakFit=soakCoefficients(events.filter(x=>modelTime(x)==null||modelTime(x)<=now),model);const recoveryFit=recoveryDecayFit(events,latest,following,now,model);model=withRecoveryDecay(model,recoveryFit);const points=[{t,v:value,k:zeroSeed?0:model.k,minK:zeroSeed?0:model.minK,maxK:zeroSeed?0:model.maxK,kind:'measured',event_id:latest.id}];for(const e of following){const at=modelTime(e),dose=e.type==='chemical_addition'&&bleachDosePpm(e,events);if(isCondition(e)){
+ const calibration=bleachCalibration(events.filter(e=>(isCondition(e)||effectiveModelFill(e,events)===effectiveModelFill(latest,events))&&chartTime(e)<=now),model);let value=latest.fc_ppm,t=start,doseBased=false,count=0,phAdjusted=false,soakBased=false;const soakFit=soakCoefficients(events.filter(x=>modelTime(x)==null||modelTime(x)<=now),model);const recoveryFit=useRecovery?recoveryDecayFit(events,latest,following,now,model):null;model=withRecoveryDecay(model,recoveryFit);const points=[{t,v:value,k:zeroSeed?0:model.k,minK:zeroSeed?0:model.minK,maxK:zeroSeed?0:model.maxK,kind:'measured',event_id:latest.id}];for(const e of following){const at=modelTime(e),dose=e.type==='chemical_addition'&&bleachDosePpm(e,events);if(isCondition(e)){
  if(at<t||zeroSeed&&t===start)continue;
  value*=Math.exp(-model.k*(at-t)/3600000);t=at;
  const next=fcDecayForFill(events,e,now,'after',usePrior||zeroStart);
@@ -1684,9 +1684,9 @@ function setupEnvironmentLogging(){
  const oldSave=save;save=function(events,message,autoSync=true){for(const e of events)if(e.type==='water_top_off'){e.top_off_reason=$('topOffReason').value;e.volume_estimated=true;e.source_chemistry={fc_ppm:num($('sourceFc').value)??0};for(const [field,key] of [['sourceTa','ta_ppm'],['sourcePh','ph']]){const value=num($(field).value);if(value!=null)e.source_chemistry[key]=value}}oldSave(events,message,autoSync)};maintenanceUI();
 }
 function forecastEvidenceDigest(events){let hash=2166136261;const data=JSON.stringify([...events].sort(timelineOrder).map(e=>Object.fromEntries(Object.entries(e).filter(([k])=>!['forecast_review','forecast_snapshot'].includes(k)))));for(let i=0;i<data.length;i++){hash^=data.charCodeAt(i);hash=Math.imul(hash,16777619)}return (hash>>>0).toString(16)}
-function automaticForecastReview(test,events){const now=modelTime(test);if(now==null||test.historical)return null;const prefix=acidEventSubset(events,e=>timelineOrder(e,test)<0),review={version:2,app_version:APP_VERSION,scored_at:test.timestamp,evidence_digest:forecastEvidenceDigest(prefix),...(prefix.some(isCondition)?{observation_digest:forecastEvidenceDigest(prefix.filter(e=>!isCondition(e)))}:{}),parameters:{}};for(const key of ['fc_ppm','ph','ta_ppm']){if(!Number.isFinite(test[key])||isStripParameter(test,key)||key!=='fc_ppm'&&highChlorineTest([...prefix,test],fillAtTime(prefix,test.timestamp),now))continue;const p=key==='fc_ppm'?fcProjection(prefix,now):balanceProjection(prefix,key,now);if(p.tablet_context||p.soak_scenarios||p.blocked||!Number.isFinite(p.current))continue;const uncertainty=key==='fc_ppm'?fcUncertainty(p,prefix,now):null;review.parameters[key]={predicted:p.current,observed:test[key],error:test[key]-p.current,anchor_time:key==='fc_ppm'?p.points?.[0]?.t:p.t,prediction_basis:{version:1,reference_sd:predictionReferenceSd(p,key,now),historical_prior:!!p.historical_prior,conditional:!!p.workingBound||!!p.partialAcid?.scenario,estimated_inventory:!!(p.chemistry?.estimated_cya||p.model?.currentCya?.inventory_allowance),as_of:now},uncertainty_context:key==='fc_ppm'?predictionContext(p,prefix,key,now):undefined,model_kind:key==='fc_ppm'?'FC decay + activity':'Balance + activity',assumptions:p.assumptions??[],status:p.status,extrapolated:now>(p.supported_until??p.horizon),...(key==='ph'?{ph_context:phContext(p,prefix,now),ph_interval:frozenPredictionWindow(phUncertainty(p,prefix,now))}:{}),...(key==='ta_ppm'?{ta_context:taContext(p,prefix,now),ta_interval:frozenPredictionWindow(taUncertainty(p,prefix,now))}:{}),...(uncertainty?{uncertainty_context:uncertainty.context,uncertainty:{...frozenPredictionWindow(uncertainty),lower:Number.isFinite(uncertainty.lower)?uncertainty.lower:null,upper:Number.isFinite(uncertainty.upper)?uncertainty.upper:null,central:Number.isFinite(uncertainty.central)?uncertainty.central:null},band_contains_observed:test[key]>=uncertainty.current_band[0]&&test[key]<=uncertainty.current_band[1]}:{})}}return Object.keys(review.parameters).length?review:null}
+function automaticForecastReview(test,events){const now=modelTime(test);if(now==null||test.historical)return null;const prefix=acidEventSubset(events,e=>timelineOrder(e,test)<0),review={version:2,app_version:APP_VERSION,scored_at:test.timestamp,evidence_digest:forecastEvidenceDigest(prefix),...(prefix.some(isCondition)?{observation_digest:forecastEvidenceDigest(prefix.filter(e=>!isCondition(e)))}:{}),parameters:{}};for(const key of ['fc_ppm','ph','ta_ppm']){if(!Number.isFinite(test[key])||isStripParameter(test,key)||key!=='fc_ppm'&&highChlorineTest([...prefix,test],fillAtTime(prefix,test.timestamp),now))continue;const p=key==='fc_ppm'?fcProjection(prefix,now):balanceProjection(prefix,key,now);if(p.tablet_context||p.soak_scenarios||p.blocked||!Number.isFinite(p.current))continue;const uncertainty=key==='fc_ppm'?fcUncertainty(p,prefix,now):null;review.parameters[key]={predicted:p.current,observed:test[key],error:test[key]-p.current,anchor_time:key==='fc_ppm'?p.points?.[0]?.t:p.t,prediction_basis:{version:1,...(key==='fc_ppm'&&p.recovery?.fit?recoveryReviewBasis(prefix,now,p):{}),reference_sd:predictionReferenceSd(p,key,now),historical_prior:!!p.historical_prior,conditional:!!p.workingBound||!!p.partialAcid?.scenario,estimated_inventory:!!(p.chemistry?.estimated_cya||p.model?.currentCya?.inventory_allowance),as_of:now},uncertainty_context:key==='fc_ppm'?predictionContext(p,prefix,key,now):undefined,model_kind:key==='fc_ppm'?'FC decay + activity':'Balance + activity',assumptions:p.assumptions??[],status:p.status,extrapolated:now>(p.supported_until??p.horizon),...(key==='ph'?{ph_context:phContext(p,prefix,now),ph_interval:frozenPredictionWindow(phUncertainty(p,prefix,now))}:{}),...(key==='ta_ppm'?{ta_context:taContext(p,prefix,now),ta_interval:frozenPredictionWindow(taUncertainty(p,prefix,now))}:{}),...(uncertainty?{uncertainty_context:uncertainty.context,uncertainty:{...frozenPredictionWindow(uncertainty),lower:Number.isFinite(uncertainty.lower)?uncertainty.lower:null,upper:Number.isFinite(uncertainty.upper)?uncertainty.upper:null,central:Number.isFinite(uncertainty.central)?uncertainty.central:null},band_contains_observed:test[key]>=uncertainty.current_band[0]&&test[key]<=uncertainty.current_band[1]}:{})}}return Object.keys(review.parameters).length?review:null}
 function validForecastReviews(events,key){return collectForecastReviews(events,key)}
-function automaticQuality(events,key){const rows=validForecastReviews(events,key).slice(-20),mae=rows.length?rows.reduce((s,r)=>s+Math.abs(r.error),0)/rows.length:null,tolerance={fc_ppm:.5,ph:.2,ta_ppm:10}[key];return {rows,mae,status:rows.length<5?'Collecting forecast checks':mae>tolerance?'Elevated recent error — lower confidence':'Recent errors within working tolerance'}}
+function automaticQuality(events,key){const rows=splitAccuracyChecks(events,key,validForecastReviews(events,key)).ordinary.slice(-20),mae=rows.length?rows.reduce((s,r)=>s+Math.abs(r.error),0)/rows.length:null,tolerance={fc_ppm:.5,ph:.2,ta_ppm:10}[key];return {rows,mae,status:rows.length<5?'Collecting forecast checks':mae>tolerance?'Elevated recent error — lower confidence':'Recent errors within working tolerance'}}
 function setupAutomaticForecastChecks(){const oldSave=save;save=function(events,message,autoSync=true){const prior=activeEvents();for(const test of events.filter(e=>e.type==='chemistry'&&!e.forecast_review)){const review=automaticForecastReview(test,[...prior,...events.filter(e=>e.id!==test.id)]);if(review)test.forecast_review=review}oldSave(events,message,autoSync)};const oldChecks=renderForecastChecks;renderForecastChecks=function(events){oldChecks(events);const fcRows=automaticQuality(events,'fc_ppm').rows.filter(r=>r.uncertainty),hits=fcRows.filter(r=>r.band_contains_observed).length,crossings=fcCrossingChecks(events);const summary=['fc_ppm','ph','ta_ppm'].map(key=>{const q=automaticQuality(events,key);return '<p><strong>'+({fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key])+'</strong>: '+q.rows.length+' automatic comparison(s) · '+q.status+(q.mae!=null?' · mean absolute error '+q.mae.toFixed(2):'')+'</p>'}).join('');$('forecastChecks').insertAdjacentHTML('afterbegin','<h3>Automatic prediction checks</h3>'+summary+'<details><summary>FC uncertainty checks · 95% coverage goal</summary><p>'+hits+'/'+fcRows.length+' sampled FC values inside their frozen provisional bands. This does not establish crossing-time coverage.</p>'+crossings.map(c=>'<p>'+esc(c.status)+'</p>').join('')+'<p class="help">Sparse-data starting assumptions: sample uncertainty 0.2 ppm, dose-response variation 10%, soak-demand variation 50%, and broad decay-rate uncertainty. These are provisional modeling assumptions, not verified instrument specifications. Dose and soak spreads learn from the first comparable example, with broad defaults and minimum variability retained. Decay, dose, immediate-soak, delayed-soak and other-activity uncertainty are separate. Up to 100 comparable held-out errors are selected after context filtering; their errors gradually adjust the component spreads without a fixed sample-count gate. Refill/context changes can widen windows.</p></details><p class="help">Scored against the previous-data model before the new reading is used for learning. No manual forecast saving required. Corrections/removals that invalidate referenced evidence exclude that comparison. Tolerances are working checks, not statistical confidence intervals.</p>')};const oldSummary=forecastSummary;forecastSummary=function(p){const key=p?.kind==='balance'?p.key:'fc_ppm',q=automaticQuality(activeEvents(),key);const window=p?.kind!=='balance'?fcUncertainty(p,activeEvents()):null;return oldSummary(p)+(window?' '+fcWindowText(window):p?.key==='ph'?' '+phWindowText(phUncertainty(p,activeEvents())):p?.key==='ta_ppm'?' '+taWindowText(taUncertainty(p,activeEvents())):'')+(q.rows.length>=5?' · '+q.status:'')};}
 setupEnvironmentLogging();setupEvaporationUI();setupWeatherLogging();setupAutomaticForecastChecks();
 setupCorrectedForecastReviewUi();
@@ -2090,6 +2090,51 @@ function withRecoveryDecay(model,fit){
 }
 function recoveryEvidence(r){
  return 'Water recovery · '+r.fit.count+' recent FC interval'+(r.fit.count===1?'':'s');
+}
+// Reporting only. Keep the complete ledger available to audit and learning.
+// A clear retest closes the episode but still scores the preceding forecast.
+function splitAccuracyChecks(events,key,checks){
+ const ordinary=[],adjusted=[],otherRecovery=[];
+ for(const r of checks){
+  if(key!=='fc_ppm'){ordinary.push(r);continue;}
+  const at=modelTime(r.event),marked=r.prediction_basis?.recovery_adjusted===true;
+  const episode=waterRecovery(events,at,effectiveModelFill(r.event,events),r.anchor_time);
+  if(!episode&&!marked){ordinary.push(r);continue;}
+  if(episode&&r.review_origin==='frozen'&&(!r.extrapolated||r.prediction_basis?.version===1)&&Number.isFinite(r.error)&&
+     Number.isFinite(r.anchor_time)&&at>r.anchor_time&&r.observed>0&&!isStripParameter(r.event,key)&&!r.event.historical)
+   (marked?adjusted:otherRecovery).push(r);
+ }
+ return {ordinary,adjusted,otherRecovery};
+}
+// Use the same pre-test history, timed doses and ordinary training exclusions.
+// Only turn off the temporary rate. Never replay old checks to fill this field.
+function recoveryReviewBasis(prefix,now,p){
+ const basis={recovery_adjusted:true};
+ if(p.interruption||p.forecast_stop!=null||p.strip_anchor||!Number.isFinite(p.horizon))return basis;
+ const normal=fcProjectionCore(prefix,now,{useRecovery:false});
+ if(!normal.blocked&&!normal.interruption&&normal.forecast_stop==null&&
+    normal.points?.[0]?.t===p.points[0].t&&Number.isFinite(normal.horizon)&&Number.isFinite(normal.current))
+  basis.normal_fc_ppm=normal.current;
+ return basis;
+}
+function pairedRecoveryMiss(recent){
+ const matched=recent.filter(r=>Number.isFinite(r.prediction_basis?.normal_fc_ppm)&&r.prediction_basis.normal_fc_ppm>=0&&
+  Number.isFinite(r.predicted)&&Number.isFinite(r.observed));
+ const miss=select=>matched.reduce((sum,r)=>sum+Math.abs(select(r)-r.observed),0)/matched.length;
+ return matched.length?{count:matched.length,adjusted:miss(r=>r.predicted),normal:miss(r=>r.prediction_basis.normal_fc_ppm)}:null;
+}
+function recoveryAccuracy(rows){
+ const recent=rows.slice(-20),count=recent.length;
+ return {count,mae:count?recent.reduce((sum,r)=>sum+Math.abs(r.error),0)/count:null,paired:pairedRecoveryMiss(recent),windows:accuracyWindows(rows,'fc_ppm',true)};
+}
+function recoveryComparison({paired:p,count}){
+ if(!p)return '';
+ if(p.count===count)return ' · Normal decay would miss by '+p.normal.toFixed(2)+' ppm on the same '+(count===1?'test':'tests')+' (lower is better)';
+ return ' · '+p.count+' matched check'+(p.count===1?'':'s')+' · '+(p.count===1?'miss':'average miss')+
+  ': recovery '+p.adjusted.toFixed(2)+' vs normal '+p.normal.toFixed(2)+' ppm (lower is better)';
+}
+function recoveryAccuracyDetail(n){
+ return n===1?'1 check · absolute miss':'Average absolute miss · '+n+' checks';
 }
 function recoveryMessage(r){
  return r.awaitingFc?'Water reported clear. Test FC to re-establish the baseline.':
@@ -2672,17 +2717,44 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   renderHistoryTimeline();
 }
 // Descriptive, owner-only summaries. No changes to learned coefficients or log.
-function insightAccuracy(checks){
+// Elapsed time from the measured anchor, independent of the model's horizon.
+// One observation per anchor per window; avoid overweighting rapid retests.
+function accuracyGroups(checks,key){
  const bands=new Map();
  for(const r of checks){
   const t=modelTime(r.event),h=(t-r.anchor_time)/3600000;
-  if(r.review_origin!=='frozen'||r.extrapolated||r.prediction_basis?.conditional||
-     !Number.isFinite(r.anchor_time)||!Number.isFinite(r.error)||!(h>0&&h<=48))continue;
-  const band=h<=3?'≤3 h':h<=12?'3–12 h':h<=24?'12–24 h':'24–48 h';
+  if(!Number.isFinite(t)||!Number.isFinite(r.anchor_time)||!Number.isFinite(r.error)||!(h>0)||
+     r.event.historical||r.prediction_basis?.conditional||(r.extrapolated&&r.prediction_basis?.version!==1)||
+     key&&(isStripParameter(r.event,key)||key==='fc_ppm'&&r.observed<=0))continue;
+  const band=h<=6?'Short-term · 0–6 h':h<=24?'Overnight · 6–24 h':h<=48?'Routine · 24–48 h':h<=72?'Extended · 48–72 h':'Long-range · >72 h';
   if(!bands.has(band))bands.set(band,new Map());
   const rows=bands.get(band);
-  if(!rows.has(r.anchor_time))rows.set(r.anchor_time,{t,error:Math.abs(r.error)});
+  if(!rows.has(r.anchor_time)||t<rows.get(r.anchor_time).t)rows.set(r.anchor_time,{t,h,r,error:Math.abs(r.error)});
  }
+ return bands;
+}
+function accuracyWindows(checks,key,recovery=false){
+ return [...accuracyGroups(checks,key)].map(([band,group])=>{
+  const pairs=[...group.values()],rows=pairs.map(x=>x.r),count=rows.length;
+  return {band,count,h:pairs[0].h,mae:pairs.reduce((s,x)=>s+x.error,0)/count,
+   bias:rows.reduce((s,r)=>s+r.error,0)/count,extrapolated:rows.filter(r=>r.extrapolated).length,
+   replays:rows.filter(r=>r.review_origin!=='frozen').length,paired:recovery?pairedRecoveryMiss(rows):null};
+ }).sort((a,b)=>a.h-b.h);
+}
+function accuracyWindowsHtml(windows,key,title='By time since test'){
+ if(!windows?.length)return '';
+ const digits=key==='ta_ppm'?1:2,fmt=v=>v.toFixed(digits)+(key==='ph'?'':' ppm');
+ return '<details class="accuracy-windows"><summary>'+title+'</summary>'+windows.map(w=>{
+  const bias=Number(Math.abs(w.bias).toFixed(digits))===0?(w.count===1?'Matched at displayed precision':'No net bias'):
+   'Forecast '+fmt(Math.abs(w.bias))+(w.bias>0?' low':' high')+(w.count>1?' on average':'');
+  const context=[w.extrapolated&&w.extrapolated+' beyond model range',w.replays&&w.replays+' corrected'].filter(Boolean);
+  return '<p><strong>'+esc(w.band)+'</strong> · '+w.count+' check'+(w.count===1?'':'s')+
+   '<br>'+(w.count>1?'Mean miss '+fmt(w.mae)+' · ':'')+bias+esc(recoveryComparison(w))+
+   (context.length?'<br><small>'+context.join(' · ')+'</small>':'')+'</p>';
+ }).join('')+'</details>';
+}
+function insightAccuracy(checks){
+ const bands=accuracyGroups(checks.filter(r=>r.review_origin==='frozen'));
  const best=[...bands].sort((a,b)=>b[1].size-a[1].size)[0];
  if(!best||best[1].size<4)return null;
  const rows=[...best[1].values()].sort((a,b)=>a.t-b.t);
@@ -2692,7 +2764,7 @@ function insightAccuracy(checks){
 }
 function waterInsights(events,now){
  const at=new Date(now).toISOString(),fill=fillAtTime(events,at);
- const out={fc:null,ph:null,soak:null,accuracy:[]};
+ const out={fc:null,ph:null,soak:null,accuracy:[],windows:[]};
  if(!fill)return out;
  const timeline=events.filter(e=>chartTime(e)<=now).sort(timelineOrder);
  const boundary=timeline.filter(e=>e.type==='water_change'&&e.full).at(-1);
@@ -2727,7 +2799,12 @@ function waterInsights(events,now){
   if(!records.some(e=>e.forecast_review?.parameters?.[key]))continue;
   const checks=validForecastReviews(events,key).filter(r=>current(r.event)&&exact(r.event,key)&&modelTime(r.event)<=now&&
    (!boundary||r.anchor_time>=chartTime(boundary))&&!(key==='fc_ppm'&&r.event.fc_ppm<=0));
-  const accuracy=insightAccuracy(checks);
+  const {ordinary,adjusted,otherRecovery}=splitAccuracyChecks(events,key,checks);
+  if(otherRecovery.length)out.otherRecovery=accuracyWindows(otherRecovery,key);
+  const windows=accuracyWindows(ordinary,key);
+  if(windows.length)out.windows.push({key,windows});
+  if(adjusted.length)out.recovery=recoveryAccuracy(adjusted);
+  const accuracy=insightAccuracy(ordinary);
   if(accuracy)out.accuracy.push({key,...accuracy});
  }
  return out;
@@ -2744,6 +2821,10 @@ function waterInsightHtml(data){
   const name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[a.key],format=x=>x.toFixed(a.key==='ph'?2:1)+(a.key==='ph'?'':' ppm');
   row(name+' forecast error',format(a.recent),'Average absolute miss · '+a.band+' ahead · last '+a.count+' checks'+(a.previous==null?'.':'. Previous '+a.count+': '+format(a.previous)+'.'));
  }
+ if(data.recovery)row('Recovery FC error',data.recovery.mae.toFixed(2)+' ppm',recoveryAccuracyDetail(data.recovery.count)+recoveryComparison(data.recovery));
+ for(const {key,windows} of data.windows||[])lines.push(accuracyWindowsHtml(windows,key,({fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key])+' error by time since test'));
+ if(data.recovery)lines.push(accuracyWindowsHtml(data.recovery.windows,'fc_ppm','Recovery FC error by time since test'));
+ if(data.otherRecovery)lines.push(accuracyWindowsHtml(data.otherRecovery,'fc_ppm','Recovery FC · no confirmed adjustment'));
  return lines.join('')||'<p>Keep logging timed tests and soaks. Patterns appear after three qualifying intervals or four comparable forecast checks.</p>';
 }
 function setupWaterInsights(charts){
@@ -5951,7 +6032,9 @@ function refreshGuestPracticeBanner(){
  banner.querySelector('p').textContent='Preview entries never sync. Do not add real chemicals from this preview.';banner.querySelector('#guestPracticeDetails').textContent=state.snapshot?'Saved data loaded '+SpaTime.format(Date.parse(state.snapshot_at),{dateStyle:'short',timeStyle:'short'})+'. Reload latest tub data refreshes it. Preview entries never sync. '+(state.preview_defaults?'No invitation: using your saved products with preview-only limits, not real guest permissions. ':'')+'Do not add real chemicals from practice mode.':'Local test fixture only. No entries sync or persist. Do not use these sample doses on your real tub.';
  if(state.snapshot&&guestPracticeSnapshotData.grants.length&&!$('guestPracticeGrant')){const label=document.createElement('label');label.htmlFor='guestPracticeGrant';label.textContent='Invitation to rehearse';const select=document.createElement('select');select.id='guestPracticeGrant';for(const grant of guestPracticeSnapshotData.grants){const option=document.createElement('option');option.value=grant.id;option.textContent=grant.label||grant.login;select.append(option);}select.value=state.grant_id;select.onchange=async()=>{if(!confirm('Discard temporary practice entries and switch invitation? Real records are unaffected.')){select.value=guestPracticeState.grant_id;return;}guestPracticeState=guestPracticeUseSnapshot(select.value);guestPending=null;guestCorrection=null;$('guestCancel').click();$('guestAmount').value='';for(const key of Object.keys(STRIP_PROFILE.blocks))$('guest-'+key).value='';await connectGuest();};banner.append(label,select);}
 }
-function forecastPerformance(events,key){const rows=validForecastReviews(events,key).filter(r=>Number.isFinite(r.error)).slice(-20);return {count:rows.length,mae:rows.length?rows.reduce((s,r)=>s+Math.abs(r.error),0)/rows.length:null,bias:rows.length?rows.reduce((s,r)=>s+r.error,0)/rows.length:null};}
+function forecastPerformance(events,key){const now=Date.now(),checks=validForecastReviews(events,key).filter(r=>modelTime(r.event)<=now&&!(r.recalculation_available_at>now));
+ const {ordinary,adjusted,otherRecovery}=splitAccuracyChecks(events,key,checks),rows=ordinary.filter(r=>Number.isFinite(r.error)).slice(-20);
+ return {windows:accuracyWindows(ordinary,key),...(key==="fc_ppm"?{recovery:recoveryAccuracy(adjusted),otherRecovery:accuracyWindows(otherRecovery,key)}:{}),count:rows.length,mae:rows.length?rows.reduce((s,r)=>s+Math.abs(r.error),0)/rows.length:null,bias:rows.length?rows.reduce((s,r)=>s+r.error,0)/rows.length:null};}
 function setupForecastUsability(){
  if(typeof window==='undefined'||!document.querySelector)return;
  const style=document.createElement('style');style.textContent='#expandedChart .forecast-basis{display:none}#expandedChart [data-forecast-retest]{min-height:28px;padding:3px 8px;margin:0;font-size:12px}';document.head.append(style);
@@ -5963,8 +6046,8 @@ function setupForecastUsability(){
  };
  document.addEventListener('click',e=>{const button=e.target.closest('[data-forecast-retest]');if(!button)return;if(chartViewer.open)chartViewer.close();setTab('chemistry');if(guestPage())$('guestChooseTest').click();const key=button.dataset.forecastRetest,field=guestPage()?'guest-'+key:{fc_ppm:'fc',ph:'ph',ta_ppm:'ta'}[key];if(guestPage()&&key==='ta_ppm')$('guestOptionalTests').open=true;$(field)?.focus();$(field)?.scrollIntoView?.({behavior:'smooth',block:'center'});});
  if(guestPage())return;
- const box=document.createElement('details');box.id='forecastPerformanceSummary';box.className='panel';box.innerHTML='<summary>Forecast accuracy · recent checks</summary><div id="forecastPerformanceRows"></div><p class="help">Up to 20 comparable frozen predictions per parameter. Typical miss is mean absolute error; bias is measured minus predicted. These are checks against later samples, not recalculated historical fits or a safety guarantee.</p>';$('tab-maintenance').append(box);
- const update=()=>{$('forecastPerformanceRows').innerHTML=['fc_ppm','ph','ta_ppm'].map(key=>{const p=forecastPerformance(activeEvents(),key),digits=key==='ta_ppm'?0:2,unit=key==='ph'?'':' ppm';return '<p><strong>'+({fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key])+'</strong> · '+(p.count?p.count+' check'+(p.count===1?'':'s')+' · typical miss '+p.mae.toFixed(digits)+unit+' · bias '+(p.bias>=0?'+':'')+p.bias.toFixed(digits)+unit:'No comparable checks yet')+'</p>';}).join('');};
+ const box=document.createElement('details');box.id='forecastPerformanceSummary';box.className='panel';box.innerHTML='<summary>Forecast accuracy · recent checks</summary><div id="forecastPerformanceRows"></div><p class="help">Summary: latest 20 checks. Time windows: all fills, first eligible retest per starting sample in each window. Miss is the absolute error. Positive bias means the forecast was low. Recovery FC is scored separately.</p>';$('tab-maintenance').append(box);
+ const update=()=>{$('forecastPerformanceRows').innerHTML=['fc_ppm','ph','ta_ppm'].map(key=>{const p=forecastPerformance(activeEvents(),key),digits=key==='ta_ppm'?0:2,unit=key==='ph'?'':' ppm';return '<p><strong>'+({fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key])+'</strong> · '+(p.count?p.count+' check'+(p.count===1?'':'s')+' · typical miss '+p.mae.toFixed(digits)+unit+' · bias '+(p.bias>=0?'+':'')+p.bias.toFixed(digits)+unit:'No comparable checks yet')+'</p>'+accuracyWindowsHtml(p.windows,key)+(p.recovery?.count?'<p><strong>Recovery FC</strong> · '+recoveryAccuracyDetail(p.recovery.count)+' · '+p.recovery.mae.toFixed(2)+' ppm'+recoveryComparison(p.recovery)+'</p>'+accuracyWindowsHtml(p.recovery.windows,key,'Recovery by time since test'):'')+accuracyWindowsHtml(p.otherRecovery,key,'Recovery FC · no confirmed adjustment');}).join('');};
  const before=render;render=function(...args){before(...args);update();};update();
 }
 // Continuous-source ledger. Counts are never converted into instantaneous FC.

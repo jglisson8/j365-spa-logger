@@ -62,6 +62,51 @@ function withRecoveryDecay(model,fit){
 function recoveryEvidence(r){
  return 'Water recovery · '+r.fit.count+' recent FC interval'+(r.fit.count===1?'':'s');
 }
+// Reporting only. Keep the complete ledger available to audit and learning.
+// A clear retest closes the episode but still scores the preceding forecast.
+function splitAccuracyChecks(events,key,checks){
+ const ordinary=[],adjusted=[],otherRecovery=[];
+ for(const r of checks){
+  if(key!=='fc_ppm'){ordinary.push(r);continue;}
+  const at=modelTime(r.event),marked=r.prediction_basis?.recovery_adjusted===true;
+  const episode=waterRecovery(events,at,effectiveModelFill(r.event,events),r.anchor_time);
+  if(!episode&&!marked){ordinary.push(r);continue;}
+  if(episode&&r.review_origin==='frozen'&&(!r.extrapolated||r.prediction_basis?.version===1)&&Number.isFinite(r.error)&&
+     Number.isFinite(r.anchor_time)&&at>r.anchor_time&&r.observed>0&&!isStripParameter(r.event,key)&&!r.event.historical)
+   (marked?adjusted:otherRecovery).push(r);
+ }
+ return {ordinary,adjusted,otherRecovery};
+}
+// Use the same pre-test history, timed doses and ordinary training exclusions.
+// Only turn off the temporary rate. Never replay old checks to fill this field.
+function recoveryReviewBasis(prefix,now,p){
+ const basis={recovery_adjusted:true};
+ if(p.interruption||p.forecast_stop!=null||p.strip_anchor||!Number.isFinite(p.horizon))return basis;
+ const normal=fcProjectionCore(prefix,now,{useRecovery:false});
+ if(!normal.blocked&&!normal.interruption&&normal.forecast_stop==null&&
+    normal.points?.[0]?.t===p.points[0].t&&Number.isFinite(normal.horizon)&&Number.isFinite(normal.current))
+  basis.normal_fc_ppm=normal.current;
+ return basis;
+}
+function pairedRecoveryMiss(recent){
+ const matched=recent.filter(r=>Number.isFinite(r.prediction_basis?.normal_fc_ppm)&&r.prediction_basis.normal_fc_ppm>=0&&
+  Number.isFinite(r.predicted)&&Number.isFinite(r.observed));
+ const miss=select=>matched.reduce((sum,r)=>sum+Math.abs(select(r)-r.observed),0)/matched.length;
+ return matched.length?{count:matched.length,adjusted:miss(r=>r.predicted),normal:miss(r=>r.prediction_basis.normal_fc_ppm)}:null;
+}
+function recoveryAccuracy(rows){
+ const recent=rows.slice(-20),count=recent.length;
+ return {count,mae:count?recent.reduce((sum,r)=>sum+Math.abs(r.error),0)/count:null,paired:pairedRecoveryMiss(recent),windows:accuracyWindows(rows,'fc_ppm',true)};
+}
+function recoveryComparison({paired:p,count}){
+ if(!p)return '';
+ if(p.count===count)return ' · Normal decay would miss by '+p.normal.toFixed(2)+' ppm on the same '+(count===1?'test':'tests')+' (lower is better)';
+ return ' · '+p.count+' matched check'+(p.count===1?'':'s')+' · '+(p.count===1?'miss':'average miss')+
+  ': recovery '+p.adjusted.toFixed(2)+' vs normal '+p.normal.toFixed(2)+' ppm (lower is better)';
+}
+function recoveryAccuracyDetail(n){
+ return n===1?'1 check · absolute miss':'Average absolute miss · '+n+' checks';
+}
 function recoveryMessage(r){
  return r.awaitingFc?'Water reported clear. Test FC to re-establish the baseline.':
   (r.fit?recoveryEvidence(r)+' · ':'')+'FC forecast less reliable · '+(r.appearance==='other'?'unusual water appearance':r.appearance+' water')+'. Avoid soaking. Check FC, CC, pH and filtration; log Clear and retest FC once resolved.';

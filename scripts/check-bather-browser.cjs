@@ -16,6 +16,9 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    });
 
    const {rows,now}=require('../tests/fixtures/bather-history.cjs')();
+   const harness=require('../tests/app-harness.cjs')();
+   harness.c.rows=rows;
+   rows.at(-1).forecast_review=harness.run('automaticForecastReview(rows.at(-1),rows.slice(0,-1))');
    await page.clock.install({time:new Date(now)});
    await page.addInitScript(data=>localStorage.setItem('j365_spa_events_v2',JSON.stringify(data)),rows);
    await page.goto('https://spa.test/');
@@ -29,9 +32,12 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await panel.scrollIntoViewIfNeeded();
    await page.screenshot({path:path.join(root,'artifacts',engine+'-bather.png')});
    await page.locator('[data-tab="trends"]').tap();
-   await page.locator('#waterInsights summary').tap({timeout:6000});
+   await page.locator('#waterInsights > summary').tap({timeout:6000});
    await page.locator('#waterInsights b').first().waitFor({timeout:5000});
    assert.match(await page.locator('#waterInsights').innerText(),/15-minute solo soak/);
+   await page.locator('#waterInsights .accuracy-windows summary').first().tap({timeout:5000});
+   assert.match(await page.locator('#waterInsights').innerText(),/Short-term.*0–6 h/);
+   assert.match(await page.locator('#forecastPerformanceRows').textContent(),/Short-term.*0–6 h/);
    assert.ok(await page.locator('#waterInsights').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
    await page.screenshot({path:path.join(root,'artifacts',engine+'-insights.png')});
    assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),JSON.stringify(rows));

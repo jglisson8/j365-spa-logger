@@ -1,15 +1,42 @@
 // Descriptive, owner-only summaries. No changes to learned coefficients or log.
-function insightAccuracy(checks){
+// Elapsed time from the measured anchor, independent of the model's horizon.
+// One observation per anchor per window; avoid overweighting rapid retests.
+function accuracyGroups(checks,key){
  const bands=new Map();
  for(const r of checks){
   const t=modelTime(r.event),h=(t-r.anchor_time)/3600000;
-  if(r.review_origin!=='frozen'||r.extrapolated||r.prediction_basis?.conditional||
-     !Number.isFinite(r.anchor_time)||!Number.isFinite(r.error)||!(h>0&&h<=48))continue;
-  const band=h<=3?'≤3 h':h<=12?'3–12 h':h<=24?'12–24 h':'24–48 h';
+  if(!Number.isFinite(t)||!Number.isFinite(r.anchor_time)||!Number.isFinite(r.error)||!(h>0)||
+     r.event.historical||r.prediction_basis?.conditional||(r.extrapolated&&r.prediction_basis?.version!==1)||
+     key&&(isStripParameter(r.event,key)||key==='fc_ppm'&&r.observed<=0))continue;
+  const band=h<=6?'Short-term · 0–6 h':h<=24?'Overnight · 6–24 h':h<=48?'Routine · 24–48 h':h<=72?'Extended · 48–72 h':'Long-range · >72 h';
   if(!bands.has(band))bands.set(band,new Map());
   const rows=bands.get(band);
-  if(!rows.has(r.anchor_time))rows.set(r.anchor_time,{t,error:Math.abs(r.error)});
+  if(!rows.has(r.anchor_time)||t<rows.get(r.anchor_time).t)rows.set(r.anchor_time,{t,h,r,error:Math.abs(r.error)});
  }
+ return bands;
+}
+function accuracyWindows(checks,key,recovery=false){
+ return [...accuracyGroups(checks,key)].map(([band,group])=>{
+  const pairs=[...group.values()],rows=pairs.map(x=>x.r),count=rows.length;
+  return {band,count,h:pairs[0].h,mae:pairs.reduce((s,x)=>s+x.error,0)/count,
+   bias:rows.reduce((s,r)=>s+r.error,0)/count,extrapolated:rows.filter(r=>r.extrapolated).length,
+   replays:rows.filter(r=>r.review_origin!=='frozen').length,paired:recovery?pairedRecoveryMiss(rows):null};
+ }).sort((a,b)=>a.h-b.h);
+}
+function accuracyWindowsHtml(windows,key,title='By time since test'){
+ if(!windows?.length)return '';
+ const digits=key==='ta_ppm'?1:2,fmt=v=>v.toFixed(digits)+(key==='ph'?'':' ppm');
+ return '<details class="accuracy-windows"><summary>'+title+'</summary>'+windows.map(w=>{
+  const bias=Number(Math.abs(w.bias).toFixed(digits))===0?(w.count===1?'Matched at displayed precision':'No net bias'):
+   'Forecast '+fmt(Math.abs(w.bias))+(w.bias>0?' low':' high')+(w.count>1?' on average':'');
+  const context=[w.extrapolated&&w.extrapolated+' beyond model range',w.replays&&w.replays+' corrected'].filter(Boolean);
+  return '<p><strong>'+esc(w.band)+'</strong> · '+w.count+' check'+(w.count===1?'':'s')+
+   '<br>'+(w.count>1?'Mean miss '+fmt(w.mae)+' · ':'')+bias+esc(recoveryComparison(w))+
+   (context.length?'<br><small>'+context.join(' · ')+'</small>':'')+'</p>';
+ }).join('')+'</details>';
+}
+function insightAccuracy(checks){
+ const bands=accuracyGroups(checks.filter(r=>r.review_origin==='frozen'));
  const best=[...bands].sort((a,b)=>b[1].size-a[1].size)[0];
  if(!best||best[1].size<4)return null;
  const rows=[...best[1].values()].sort((a,b)=>a.t-b.t);
@@ -19,7 +46,7 @@ function insightAccuracy(checks){
 }
 function waterInsights(events,now){
  const at=new Date(now).toISOString(),fill=fillAtTime(events,at);
- const out={fc:null,ph:null,soak:null,accuracy:[]};
+ const out={fc:null,ph:null,soak:null,accuracy:[],windows:[]};
  if(!fill)return out;
  const timeline=events.filter(e=>chartTime(e)<=now).sort(timelineOrder);
  const boundary=timeline.filter(e=>e.type==='water_change'&&e.full).at(-1);
@@ -54,7 +81,12 @@ function waterInsights(events,now){
   if(!records.some(e=>e.forecast_review?.parameters?.[key]))continue;
   const checks=validForecastReviews(events,key).filter(r=>current(r.event)&&exact(r.event,key)&&modelTime(r.event)<=now&&
    (!boundary||r.anchor_time>=chartTime(boundary))&&!(key==='fc_ppm'&&r.event.fc_ppm<=0));
-  const accuracy=insightAccuracy(checks);
+  const {ordinary,adjusted,otherRecovery}=splitAccuracyChecks(events,key,checks);
+  if(otherRecovery.length)out.otherRecovery=accuracyWindows(otherRecovery,key);
+  const windows=accuracyWindows(ordinary,key);
+  if(windows.length)out.windows.push({key,windows});
+  if(adjusted.length)out.recovery=recoveryAccuracy(adjusted);
+  const accuracy=insightAccuracy(ordinary);
   if(accuracy)out.accuracy.push({key,...accuracy});
  }
  return out;
@@ -71,6 +103,10 @@ function waterInsightHtml(data){
   const name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[a.key],format=x=>x.toFixed(a.key==='ph'?2:1)+(a.key==='ph'?'':' ppm');
   row(name+' forecast error',format(a.recent),'Average absolute miss · '+a.band+' ahead · last '+a.count+' checks'+(a.previous==null?'.':'. Previous '+a.count+': '+format(a.previous)+'.'));
  }
+ if(data.recovery)row('Recovery FC error',data.recovery.mae.toFixed(2)+' ppm',recoveryAccuracyDetail(data.recovery.count)+recoveryComparison(data.recovery));
+ for(const {key,windows} of data.windows||[])lines.push(accuracyWindowsHtml(windows,key,({fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[key])+' error by time since test'));
+ if(data.recovery)lines.push(accuracyWindowsHtml(data.recovery.windows,'fc_ppm','Recovery FC error by time since test'));
+ if(data.otherRecovery)lines.push(accuracyWindowsHtml(data.otherRecovery,'fc_ppm','Recovery FC · no confirmed adjustment'));
  return lines.join('')||'<p>Keep logging timed tests and soaks. Patterns appear after three qualifying intervals or four comparable forecast checks.</p>';
 }
 function setupWaterInsights(charts){
