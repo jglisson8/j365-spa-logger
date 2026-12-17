@@ -71,7 +71,13 @@ function tabletCyaInventory(events,ts,phase,base){
  if(!uncertain&&minimum===base.value)return base;
  if(!uncertain)return {...base,value:minimum,band:base.issues.length?null:Math.floor(minimum/5)*5,source:'Dichlor + recorded trichlor dissolution'};
  const capacity=tabletCapacityScenario(events,ts,phase,base.value),allowance=capacity?.full_dissolution_cya_ppm;
- return {...base,value:Number.isFinite(allowance)?allowance:null,band:null,inventory_allowance:Number.isFinite(allowance),ph_scenario_usable:Number.isFinite(allowance)&&base.issues.length===0,estimate_kind:'full_load_cya_allowance',known_minimum:minimum,range:[minimum,maximum],capacity_scenario:capacity,source:Number.isFinite(allowance)?'Dichlor + full tablet-load CYA allowance':'Dichlor + uncertain trichlor dissolution',issues:[...base.issues,'Full-load CYA allowance is not confirmed dissolved CYA; do not use it to assume slower FC decay or validated buffer chemistry.']};
+ // Capacity is a planning value while dispensing. Only after every load ends
+ // by exhaustion (including the owner's bleach switch) may it inform FC.
+ const loads=tabletWindows(events).filter(w=>w.fill===fill&&w.start<=at&&!(phase==='before'&&w.start===at));
+ const ended=loads.length>0&&loads.every(w=>(w.end_assumed||w.status==='exhausted')&&
+  (w.end<at||w.end===at&&phase!=='before')&&Number.isFinite(w.event.amount)&&w.event.amount>0);
+ const estimatedBand=ended&&Number.isFinite(allowance)&&allowance>=minimum&&!base.issues.length?Math.floor(allowance/5)*5:null;
+ return {...base,value:Number.isFinite(allowance)?allowance:null,band:null,estimated_decay_band:estimatedBand,inventory_allowance:Number.isFinite(allowance),ph_scenario_usable:Number.isFinite(allowance)&&base.issues.length===0,estimate_kind:'full_load_cya_allowance',known_minimum:minimum,range:[minimum,maximum],capacity_scenario:capacity,source:Number.isFinite(allowance)?'Dichlor + full tablet-load CYA allowance':'Dichlor + uncertain trichlor dissolution',issues:[...base.issues,estimatedBand!=null?'Estimated CYA from exhausted tablets; reduced weight in FC forecasts.':'Full-load CYA allowance is not confirmed dissolved CYA; not used for FC decay.']};
 }
 function tabletFcProjection(events,now){
  const fill=fillAtTime(events,new Date(now).toISOString()),sample=events.filter(e=>e.type==='chemistry'&&!e.historical&&Number.isFinite(e.fc_ppm)&&modelTime(e)<=now&&effectiveModelFill(e,events)===fill).sort(timelineOrder).at(-1);
@@ -103,7 +109,7 @@ function tabletCyaTrendMarkup(inventory){
  if(!inventory.range)return '';
  const capacity=inventory.capacity_scenario;
  const summary=inventory.inventory_allowance?'CYA ≈'+inventory.value.toFixed(1)+' ppm · includes full tablet load.':inventory.range[1]!=null?'CYA ≈'+inventory.range.map(v=>v.toFixed(1)).join('–')+' ppm.':'CYA ≥'+inventory.known_minimum.toFixed(1)+' ppm.';
- return '<p>'+summary+'</p><details><summary>Calculation details</summary><p>'+(capacity?'Dichlor + ≈'+capacity.tablet_cya_ppm.toFixed(1)+' ppm from the full tablet load. '+esc(capacity.mass_basis)+'. ':'')+'This is a chemical inventory estimate, not a CYA test or a tablet-release schedule.</p><p>Recorded minimum: '+inventory.known_minimum.toFixed(1)+' ppm. The full-load allowance does not slow the FC decay model; tablet-period readings stay out of bleach and normal-decay calibration.</p></details>';
+ return '<p>'+summary+'</p><details><summary>Calculation details</summary><p>'+(capacity?'Dichlor + ≈'+capacity.tablet_cya_ppm.toFixed(1)+' ppm from the full tablet load. '+esc(capacity.mass_basis)+'. ':'')+'This is a chemical inventory estimate, not a CYA test or a tablet-release schedule.</p><p>Recorded minimum: '+inventory.known_minimum.toFixed(1)+' ppm. '+(inventory.estimated_decay_band!=null?'Estimated CYA helps select FC decay rates at reduced weight.':'Full-load capacity alone does not set the FC decay rate.')+' Tablet-period readings stay out of bleach and normal-decay calibration.</p></details>';
 }
 function setupTabletTracking(){
  if(typeof window==='undefined'||!document.querySelector||guestPage())return;

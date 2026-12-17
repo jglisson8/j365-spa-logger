@@ -29,7 +29,7 @@ function waterInsights(events,now){
  const decay=buildDecayModel(records,false,at);
  const uniqueTime=(sample,key)=>!records.some(e=>e!==sample&&e.type==='chemistry'&&modelTime(e)===modelTime(sample)&&(Number.isFinite(e[key])||key==='ph'&&e.ph_bounds));
  const idle=decay.intervals.filter(r=>exact(r.a,'fc_ppm')&&exact(r.b,'fc_ppm')&&
-  uniqueTime(r.a,'fc_ppm')&&uniqueTime(r.b,'fc_ppm')&&r.cyaBand===decay.currentCya.band&&!r.overlapping.length&&r.k>0);
+  uniqueTime(r.a,'fc_ppm')&&uniqueTime(r.b,'fc_ppm')&&r.cyaBand===decay.currentCya.band&&r.estimatedCyaBand===(decay.currentCya.estimated_decay_band??undefined)&&!r.overlapping.length&&r.k>0);
  if(idle.length>=3)out.fc={halfLife:Math.LN2/median(idle.map(r=>r.k)),count:idle.length};
  // Use signed differences: the gas-loss fitter intentionally screens drops,
  // so its training rows alone would bias a descriptive drift summary upward.

@@ -80,7 +80,7 @@ function renderWaterDashboard(panel,context,actions,projections){
  tiles.after(actions);
  if(context.recovery){
   const notice=document.createElement('p');notice.className='water-recovery';notice.setAttribute('role','status');
-  notice.textContent=recoveryMessage(context.recovery);actions.after(notice);
+  notice.textContent=recoveryMessage(projections.fc_ppm?.recovery??context.recovery);actions.after(notice);
  }
  const {now,facts}=context,events=activeEvents(),times=dashboardTimes(now);
  const rows=[];

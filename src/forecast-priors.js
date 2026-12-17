@@ -20,21 +20,40 @@ function cyaDecayRate(rows,target){
  const mix=hi===lo?0:(target-lo)/(hi-lo);
  return {k:(1-mix)*rate(lo)+mix*rate(hi),bands,nearest:Math.min(Math.abs(target-lo),Math.abs(target-hi))};
 }
+// Estimated post-tablet intervals keep their observed rate in the pool.
+// Assign only half their weight to a particular 5 ppm band. Split the weight
+// rather than counting the same interval twice. This is a heuristic, not a CI.
+const ESTIMATED_CYA_WEIGHT=.5;
+function fcRateBasis(rows,inventory){
+ const evidence=rows.flatMap(row=>{
+  if(row.cyaBand!=null||row.estimatedCyaBand==null)return [row];
+  return [{...row,weight:row.weight*(1-ESTIMATED_CYA_WEIGHT)},
+   {...row,weight:row.weight*ESTIMATED_CYA_WEIGHT,cyaBand:row.estimatedCyaBand}];
+ });
+ const base=cyaDecayRate(evidence,inventory?.band);
+ const target=inventory?.estimated_decay_band;
+ if(!base||inventory?.band!=null||target==null||base.bands.length<2)return base;
+ const matched=cyaDecayRate(evidence,target);
+ // Keep the unknown-band spread and prior strength; shift the center only.
+ return {...base,k:base.k+ESTIMATED_CYA_WEIGHT*(matched.k-base.k)};
+}
 function forecastDecayPrior(events,anchor,model){
  const n=model.intervals.length,past=precedingFillEvents(events,anchor);
  const at=new Date(modelTime(anchor)).toISOString(),cya=model.currentCya?.band;
- const rows=(past.length?buildDecayModel(past,false,at).eligibleIntervals:[]).slice(-24);
+ const previous=past.length?buildDecayModel(past,false,at):null;
+ const rows=(previous?.eligibleIntervals??[]).slice(-24);
+ const extras=[...(previous?.supplementalIntervals??[]).slice(-24).map(r=>({...r,weight:r.weight*.5})),...(model.supplementalIntervals??[]).slice(-24)];
  const local=(model.allEligibleIntervals??model.eligibleIntervals).slice(-24);
- const basis=cyaDecayRate([...rows.map(r=>({...r,weight:r.weight*.5})),...local],cya);
+ const basis=fcRateBasis([...rows.map(r=>({...r,weight:r.weight*.5})),...local,...extras],model.currentCya);
  if(!basis)return model;
  const strength=.5/(1+(basis.nearest??30)/10),fraction=n?strength/(n+strength):1;
  const k=n?(1-fraction)*model.k+fraction*basis.k:basis.k;
  const spread=basis.nearest==null||basis.nearest>5?2.5:1.75;
- const oldMin=Math.min(basis.k/spread,...rows.map(r=>r.k),...local.map(r=>r.k));
- const oldMax=Math.max(basis.k*spread,...rows.map(r=>r.k),...local.map(r=>r.k));
+ const oldMin=Math.min(basis.k/spread,...rows.map(r=>r.k),...local.concat(extras).map(r=>r.k));
+ const oldMax=Math.max(basis.k*spread,...rows.map(r=>r.k),...local.concat(extras).map(r=>r.k));
  const widen=(old,local)=>n?(1-fraction)*local+fraction*old:old;
- const context={kind:'fc',historical_pairs:rows.length,local_pairs:n,weight:fraction,bands:basis.bands,current_band:cya??null};
- return {...model,k,minK:widen(oldMin,model.minK),maxK:widen(oldMax,model.maxK),maxHours:n?model.maxHours:Math.max(...rows.concat(local).map(r=>r.hours)),rate_basis:context,prior:n<FORECAST_PRIOR_FULL_WEIGHT_AT&&(rows.length||!n)?context:undefined};
+ const context={kind:'fc',supplemental_pairs:extras.length,historical_pairs:rows.length,local_pairs:n,weight:fraction,bands:basis.bands,current_band:cya??null,estimated_band:model.currentCya?.estimated_decay_band??null};
+ return {...model,k,minK:widen(oldMin,model.minK),maxK:widen(oldMax,model.maxK),maxHours:n?model.maxHours:Math.max(...rows.concat(local,extras).map(r=>Math.min(48,r.hours))),rate_basis:context,prior:n<FORECAST_PRIOR_FULL_WEIGHT_AT&&(rows.length||!n)?context:undefined};
 }
 function forecastPhPrior(events,sample,local){
  const n=local.exact??local.rows?.filter(r=>!r.bounded).length??0;
