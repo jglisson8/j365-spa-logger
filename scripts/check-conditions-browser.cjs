@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.html'),'utf8');
 (async()=>{
- for(const engine of ['webkit','chromium']){
+ for(const engine of process.env.QA_BROWSER?[process.env.QA_BROWSER]:['webkit','chromium']){
   const browser=await require('playwright')[engine].launch();
   try{
    const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
