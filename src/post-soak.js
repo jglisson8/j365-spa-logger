@@ -1,6 +1,7 @@
 // Owner-only calculator; never save a dose, mark a test or authorize bathing.
 function postSoakPlan(events,p,now,next,residual,limits,profile){
  const stop=reason=>({reason}),hour=3600000;
+ if(p?.recovery)return stop(recoveryMessage(p.recovery));
  const last=events.filter(e=>e.type==='soak'&&modelTime(e)!=null&&modelTime(e)<=now).sort(timelineOrder).at(-1);
  const end=last&&modelTime(last)+last.duration_minutes*60000;
  const anchor=p?.points?.[0],k=p?.points?.at(-1)?.k??p?.model?.k;

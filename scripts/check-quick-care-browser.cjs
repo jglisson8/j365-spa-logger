@@ -17,6 +17,14 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.match(await page.locator('#nextActions').textContent(),/enjoy the tub/i);
    assert.equal(await page.locator('#waterOutlook').count(),1,'Water dashboard shows the upcoming outlook');
    const original=await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2'));
+   await page.evaluate(()=>{
+    write([...activeEvents(),{id:'poor-clarity',type:'chemistry',fill_cycle_id:'qa-fill',timestamp:SpaTime.input(Date.now()-60000),ph:7.5,water_appearance:'cloudy'}]);render();
+   });
+   assert.match(await page.locator('#nextActions').innerText(),/FC forecast less reliable/);
+   assert.doesNotMatch(await page.locator('#nextActions').innerText(),/enjoy the tub/i);
+   assert.equal(await page.locator('#soakPlanner').count(),0);
+   assert.equal(await page.locator('#waterOutlook').count(),1);
+   await page.evaluate(records=>{write(JSON.parse(records));render();},original);
    const planner=page.locator('#soakPlanner');
    for(const high of [true,false]){
     await page.evaluate(({original,high})=>{
@@ -72,6 +80,28 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),original);
    assert.doesNotMatch(await page.locator('#waterOutlook').innerText(),/target in ≈/i);
    assert.equal(await page.locator('[data-outlook-chart]').count(),3);
+   for(const key of ['fc_ppm','ph','ta_ppm']){
+    const cell=page.locator('[data-outlook="'+key+'"] tr:first-child td').last();
+    const label=await cell.innerText();
+    if(label==='—')continue;
+    await cell.tap();
+    await page.waitForTimeout(250);
+    const view=await page.evaluate(key=>{
+     const id='expandedChart-'+key,meta=chartInspection.get(id);
+     return {start:meta.start,end:meta.end,at:chartPins.get(id),expected:dashboardTimes(Date.now())[1][1],now:Date.now()};
+    },key);
+    assert.ok(Math.abs(view.start-view.now+24*3600000)<60000);
+    assert.ok(Math.abs(view.end-view.now-48*3600000)<60000);
+    assert.equal(view.at,view.expected);
+    if(key==='fc_ppm'){
+     assert.equal(await page.locator('#expandedChart [data-outlook-crossing]').count(),1);
+     await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-outlook-detail.png')});
+    }
+    assert.ok((await page.locator('#expandedChart [data-chart-readout]').innerText()).includes(label.replace('*','')));
+    assert.equal(await page.locator('#expandedChart [data-inspection-marker]').count(),1);
+    await page.locator('#closeChart').tap();
+    await page.waitForFunction(()=>!history.state?.spaDialog);
+   }
    await page.locator('[data-outlook-chart="fc_ppm"]').tap();
    assert.ok(await page.locator('#chartViewer').isVisible());
    assert.match(await page.locator('#expandedChart .chart-targets').textContent(),/Lower target in ≈/);

@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.96.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.97.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -671,10 +671,10 @@ function partialWaterPh(state,e,events){
  return Number.isFinite(value)?{value,state:next}:null;
 }
 function validateTopOffEntry(gallons,events,ts){return Number.isFinite(gallons)&&gallons>0&&gallons<fillVolume(events,ts)&&gallons<=1000}
-function exposureFcFit(events,model){const groups={cover:[],jets:[],sun:[],shade:[]};for(const e of events.filter(isExposure)){const t=modelTime(e),end=t+e.exposure.duration_minutes*60000,fill=effectiveModelFill(e,events);if(t==null||!(end>t)||e.historical)continue;const tests=events.filter(x=>x.type==='chemistry'&&!x.historical&&Number.isFinite(x.fc_ppm)&&modelTime(x)!=null&&effectiveModelFill(x,events)===fill).sort(timelineOrder),a=tests.filter(x=>modelTime(x)<=t).at(-1),b=tests.find(x=>modelTime(x)>=end);if(!a||!b||conditionTransition(events,a,b)||tabletOverlap(events,modelTime(a),modelTime(b),fill).length||t-modelTime(a)>3600000||modelTime(b)-end>3600000||events.some(x=>x.id!==e.id&&fcDisturbance(x,modelTime(a),modelTime(b))))continue;const idle=buildDecayModel(events,false,a.timestamp,'before');if(idle.intervals.length<2||!(idle.k>0)||idle.currentCya.band!==model.currentCya.band)continue;const loss=a.fc_ppm*Math.exp(-idle.k*(modelTime(b)-modelTime(a))/3600000)-b.fc_ppm,rate=loss/(e.exposure.duration_minutes/60);if(rate>=0&&rate<=5){const row={rate,id:e.id,context:environmentContext(events,e.timestamp)};groups[e.exposure.kind].push(row);if(e.exposure.kind==='cover')groups[e.exposure.sunlight?'sun':'shade'].push(row)}}return Object.fromEntries(Object.entries(groups).map(([key,rows])=>[key,{count:rows.length,ready:rows.length>=3,rate:rows.length>=3?median(rows.map(x=>x.rate)):0}]))}
+function exposureFcFit(events,model){const groups={cover:[],jets:[],sun:[],shade:[]};for(const e of events.filter(isExposure)){const t=modelTime(e),end=t+e.exposure.duration_minutes*60000,fill=effectiveModelFill(e,events);if(t==null||!(end>t)||e.historical)continue;const tests=events.filter(x=>x.type==='chemistry'&&!x.historical&&Number.isFinite(x.fc_ppm)&&modelTime(x)!=null&&effectiveModelFill(x,events)===fill).sort(timelineOrder),a=tests.filter(x=>modelTime(x)<=t).at(-1),b=tests.find(x=>modelTime(x)>=end);if(!a||!b||fcRecoveryBetween(events,a,b)||conditionTransition(events,a,b)||tabletOverlap(events,modelTime(a),modelTime(b),fill).length||t-modelTime(a)>3600000||modelTime(b)-end>3600000||events.some(x=>x.id!==e.id&&fcDisturbance(x,modelTime(a),modelTime(b))))continue;const idle=buildDecayModel(events,false,a.timestamp,'before');if(idle.intervals.length<2||!(idle.k>0)||idle.currentCya.band!==model.currentCya.band)continue;const loss=a.fc_ppm*Math.exp(-idle.k*(modelTime(b)-modelTime(a))/3600000)-b.fc_ppm,rate=loss/(e.exposure.duration_minutes/60);if(rate>=0&&rate<=5){const row={rate,id:e.id,context:environmentContext(events,e.timestamp)};groups[e.exposure.kind].push(row);if(e.exposure.kind==='cover')groups[e.exposure.sunlight?'sun':'shade'].push(row)}}return Object.fromEntries(Object.entries(groups).map(([key,rows])=>[key,{count:rows.length,ready:rows.length>=3,rate:rows.length>=3?median(rows.map(x=>x.rate)):0}]))}
 function bleachCalibration(events,model){
  const groups=bleachCalibrationCore(events,model),byId=new Map(events.map(e=>[e.id,e]));
- for(const [key,pairs] of groups)groups.set(key,pairs.filter(p=>!tabletOverlap(events,modelTime(byId.get(p.before_id)),modelTime(byId.get(p.after_id)),effectiveModelFill(byId.get(p.before_id),events)).length));
+ for(const [key,pairs] of groups)groups.set(key,pairs.filter(p=>!fcRecoveryBetween(events,byId.get(p.before_id),byId.get(p.after_id))&&!tabletOverlap(events,modelTime(byId.get(p.before_id)),modelTime(byId.get(p.after_id)),effectiveModelFill(byId.get(p.before_id),events)).length));
  return groups;
 }
 function bleachCalibrationCore(events,model){const groups=new Map();if(model.intervals.length<2)return groups;for(const dose of events){const response=bleachDosePpm(dose,events),t=modelTime(dose),fill=effectiveModelFill(dose,events);if(!response||t==null||dose.historical||!fill)continue;const readings=events.filter(e=>e.type==='chemistry'&&!e.historical&&Number.isFinite(e.fc_ppm)&&modelTime(e)!=null&&effectiveModelFill(e,events)===fill).sort((a,b)=>modelTime(a)-modelTime(b)),before=readings.filter(e=>modelTime(e)<=t).at(-1),after=readings.find(e=>modelTime(e)>t);if(!before||!after||conditionTransition(events,before,after)||t-modelTime(before)>86400000||modelTime(after)-t<15*60000||modelTime(after)-t>2*3600000||events.some(e=>e.id!==dose.id&&fcDisturbance(e,modelTime(before),modelTime(after))))continue;const beforeModel=buildDecayModel(events,false,before.timestamp,'before'),afterModel=buildDecayModel(events,false,dose.timestamp);if(!(beforeModel.k>0&&afterModel.k>0))continue;const ratio=(after.fc_ppm*Math.exp(afterModel.k*(modelTime(after)-t)/3600000)-before.fc_ppm*Math.exp(-beforeModel.k*(t-modelTime(before))/3600000))/response.ppm;if(!Number.isFinite(ratio)||ratio<.25||ratio>1.5)continue;if(!groups.has(response.group))groups.set(response.group,[]);groups.get(response.group).push({ratio,dose_id:dose.id,before_id:before.id,after_id:after.id})}return groups}
@@ -696,7 +696,7 @@ function delayedSoakModel(events,model){
   for(const later of tests.filter(e=>modelTime(e)>=modelTime(early)+15*60000)){
    if(tabletOverlap(events,modelTime(early),modelTime(later),fill).length){excluded.push({soak_id:soak.id,reason:'Ongoing trichlor release'});continue;}
    const activity=events.filter(e=>e.id!==soak.id&&fcDisturbance(e,modelTime(early),modelTime(later))&&!isFcBalancingAddition(e));
-   if(conditionTransition(events,early,later)||activity.length||[early,later].some(e=>e.fc_ppm<=0||['left_open','blown_open'].includes(e.cover_condition))||calculatedCya(events,later.timestamp,'before').band!==cya.band){excluded.push({soak_id:soak.id,reason:'Intervening activity, depletion or changed context'});continue}
+   if(fcRecoveryBetween(events,soak,later)||conditionTransition(events,early,later)||activity.length||[early,later].some(e=>e.fc_ppm<=0||['left_open','blown_open'].includes(e.cover_condition))||calculatedCya(events,later.timestamp,'before').band!==cya.band){excluded.push({soak_id:soak.id,reason:'Intervening activity, depletion or changed context'});continue}
    const hours=(modelTime(later)-modelTime(early))/3600000,loss=early.fc_ppm*Math.exp(-context.k*hours)-later.fc_ppm;if(loss<0)continue;pairs.push({soak_id:soak.id,early_id:early.id,later_id:later.id,soak_end:end,early_time:modelTime(early),later_time:modelTime(later),hours,k:context.k,loss,load:soak.bathers*soak.duration_minutes,showered:typeof soak.showered==='boolean'?soak.showered:null,temperature_f:soak.temperature_f??null,jet_air_use:soak.jet_air_use??null,cya_band:cya.band,maintenance:maintenanceContext(events,soak.timestamp)});
   }
  }
@@ -800,7 +800,7 @@ function soakCoefficients(events,model){
  const prior=Number(localStorage.getItem('j365_soak_rate')??.05),entry=Number(localStorage.getItem('j365_soak_entry')??.3),rows=[],delayed=delayedSoakModel(events,model);
  const tests=events.filter(e=>e.type==='chemistry'&&!e.historical&&e.fc_ppm>0&&modelTime(e)!=null).sort((a,b)=>modelTime(a)-modelTime(b));
  if(model.intervals.length>=2)for(let i=1;i<tests.length;i++){
-  const a=tests[i-1],b=tests[i],start=modelTime(a),end=modelTime(b),fill=effectiveModelFill(a,events);if(conditionTransition(events,a,b)||!fill||fill!==effectiveModelFill(b,events)||end-start>Math.min(model.maxHours,24)*3600000||tabletOverlap(events,start,end,fill).length)continue;
+  const a=tests[i-1],b=tests[i],start=modelTime(a),end=modelTime(b),fill=effectiveModelFill(a,events);if(fcRecoveryBetween(events,a,b)||conditionTransition(events,a,b)||!fill||fill!==effectiveModelFill(b,events)||end-start>Math.min(model.maxHours,24)*3600000||tabletOverlap(events,start,end,fill).length)continue;
   const activity=events.filter(e=>fcDisturbance(e,start,end)),soaks=activity.filter(e=>e.type==='soak');if(activity.length!==1||soaks.length!==1)continue;
   const s=soaks[0],at=modelTime(s);if(s.historical||typeof s.showered!=='boolean'||!(s.bathers>0&&s.duration_minutes>0)||at==null||at+s.duration_minutes*60000>end||end-(at+s.duration_minutes*60000)<15*60000)continue;
   if(end-(at+s.duration_minutes*60000)>20*60000)continue;
@@ -848,7 +848,7 @@ function fcIncompleteSoak(events,soak,latest,points,model,historicalPrior){
  const missing=[modelTime(soak)==null?'time':null,!(soak.bathers>0)?'bather count':null,!(soak.duration_minutes>0)?'duration':null,typeof soak.showered!=='boolean'?'shower status':null].filter(Boolean);
  return fcInterrupted(events,soak,latest,points,model,historicalPrior,'Incomplete soak ('+missing.join(', ')+') invalidates the estimate after that point. Update the soak or log a new FC test.');
 }
-function fcProjection(events,now=Date.now()){return tabletFcProjection(events,now);}
+function fcProjection(events,now=Date.now()){const p=tabletFcProjection(events,now),recovery=waterRecovery(events,now,parameterFrameworkFill(events,now));return recovery&&p?{...p,recovery}:p;}
 function fcProjectionCore(events,now=Date.now()){
  events=elapsedAerationView(events,now);
  const fill=fillAtTime(events,new Date(now).toISOString());
@@ -1366,6 +1366,7 @@ function chartModelDetails(p,key,count){
 }
 const chartInspection=new Map();
 const chartPins=new Map();
+let outlookView=null;
 function inspectChartValue(meta,t){
  const nearest=meta.plotted.reduce((a,b)=>!a||Math.abs(chartTime(b.e)-t)<=Math.abs(chartTime(a.e)-t)?b:a,null),near=nearest&&Math.abs(chartTime(nearest.e)-t)<=Math.max(60000,(meta.end-meta.start)*8/470);
  const dosePoint=(meta.history?.doseEstimates??[]).filter(p=>Math.abs(p.t-t)<=Math.max(60000,(meta.end-meta.start)*8/470)).sort((a,b)=>Math.abs(a.t-t)-Math.abs(b.t-t))[0];if(dosePoint&&(!nearest||Math.abs(dosePoint.t-t)<Math.abs(chartTime(nearest.e)-t)))return {text:new Date(dosePoint.t).toLocaleString(undefined,{timeZone:SpaTime.zone})+' · Post-dose '+(dosePoint.scenario?'scenario ≈':'≈')+dosePoint.v.toFixed(2)+(meta.key==='ph'?'':' ppm')+' · '+dosePoint.dose.product+' (not measured)',time:dosePoint.t,value:dosePoint.v};
@@ -1374,7 +1375,7 @@ function inspectChartValue(meta,t){
  for(const bridge of meta.history?.bridges??[])if(t>bridge.start&&t<bridge.end){const value=bridge.value(t);if(Number.isFinite(value))return {text:new Date(t).toLocaleString(undefined,{timeZone:SpaTime.zone})+' · Calculated between points'+(bridge.conditional?' · conditional scenario':'')+': ≈'+value.toFixed(2)+(meta.key==='ph'?'':' ppm')+' (retrospective, not measured'+(bridge.conditional?'; bounded pH / time unknown':'')+')',time:t,value}}
  return nearest?{text:'Nearest recorded value: '+nearest.e.timestamp.replace('T',' ')+' · '+(nearest.bounded?(nearest.v>=8?'8+: ':'Sample (reported range): '):'')+label(nearest.e)+(modelTime(nearest.e)==null?' · time unknown':''),time:chartTime(nearest.e),value:nearest.v}:{text:SpaTime.format(t)+' · No supported estimate at this time',time:t,value:null};
 }
-function updateChartInspection(container,svg,fraction){const meta=chartInspection.get(svg.dataset.chartInspect);if(!meta)return;const result=inspectChartValue(meta,meta.start+(meta.end-meta.start)*fraction),readout=container.querySelector('[data-chart-readout="'+svg.dataset.chartInspect+'"]');chartUiReadout(readout,result,meta);let marker=svg.querySelector('[data-inspection-marker]');if(!marker){marker=document.createElementNS('http://www.w3.org/2000/svg','line');marker.setAttribute('data-inspection-marker','');marker.setAttribute('y1',String(meta.geometry?.top??28));marker.setAttribute('y2',String(meta.geometry?.bottom??148));marker.setAttribute('stroke','#ffffff');marker.setAttribute('stroke-dasharray','2 3');marker.setAttribute('pointer-events','none');svg.appendChild(marker)}const x=50+470*fraction;marker.setAttribute('x1',x);marker.setAttribute('x2',x)}
+function updateChartInspection(container,svg,fraction){const meta=chartInspection.get(svg.dataset.chartInspect);if(!meta)return;const t=meta.start+(meta.end-meta.start)*fraction,result=outlookView&&meta.geometry.expanded&&Number.isFinite(outlookView.at)&&Math.abs(t-outlookView.at)<1?{time:t,text:'Forecast'}:inspectChartValue(meta,t),readout=container.querySelector('[data-chart-readout="'+svg.dataset.chartInspect+'"]');chartUiReadout(readout,result,meta);let marker=svg.querySelector('[data-inspection-marker]');if(!marker){marker=document.createElementNS('http://www.w3.org/2000/svg','line');marker.setAttribute('data-inspection-marker','');marker.setAttribute('y1',String(meta.geometry?.top??28));marker.setAttribute('y2',String(meta.geometry?.bottom??148));marker.setAttribute('stroke','#ffffff');marker.setAttribute('stroke-dasharray','2 3');marker.setAttribute('pointer-events','none');svg.appendChild(marker)}const x=50+470*fraction;marker.setAttribute('x1',x);marker.setAttribute('x2',x)}
 function clearChartPins(container){for(const svg of container.querySelectorAll('svg[data-chart-inspect]')){chartPins.delete(svg.dataset.chartInspect);svg.querySelector('[data-inspection-marker]')?.remove();const readout=container.querySelector('[data-chart-readout="'+svg.dataset.chartInspect+'"]');if(readout){delete readout.dataset.pinned;readout.textContent='Tap or drag to inspect values.';readout.removeAttribute('title');}}}
 function restoreChartPins(container){for(const svg of container.querySelectorAll('svg[data-chart-inspect]')){const key=svg.dataset.chartInspect,t=chartPins.get(key),meta=chartInspection.get(key);if(t==null||!meta)continue;if(t<meta.start||t>meta.end){chartPins.delete(key);continue;}updateChartInspection(container,svg,(t-meta.start)/(meta.end-meta.start));container.querySelector('[data-chart-readout="'+key+'"]')?.setAttribute('data-pinned','true');}}
 function enableChartInspection(container){let held=null,fraction=null,multi=false;const fingers=new Set();
@@ -1401,7 +1402,7 @@ function renderCharts(events,options={}){
   [Math.max(window.start,projection.points[0].t),(window.start+window.end)/2,window.end].some(time=>time<=window.end&&Number.isFinite(chartProjectionValue(projection,time)));
  if(!points.length&&!visibleForecast)return '<h3>'+name+'</h3><p>'+(window.fillKnown?'No samples or supported forecast in this window.':'Record a full refill to identify the current fill.')+'</p>';
  const prior=key==='ph'?lastSupportedPh(events,projection):null,plotted=points.map(e=>({e,v:Number.isFinite(e[key])?e[key]:e.ph_bounds.value??e.ph_bounds.minimum??e.ph_bounds.maximum,bounded:key==='ph'&&!!e.ph_bounds,postDose:postDoseForSample(e,key,events)})),start=options.range?window.start:Math.min(window.start,...points.map(chartTime)),end=options.range?window.end:Math.max(window.end,Date.now()+3*86400000),history=calculatedChartHistory(events,key,plotted,start,end);history.addEstimates(projection);if(projection?.theoretical_doses)for(const q of projection.theoretical_doses){const dose=events.find(e=>e.id===q.event_id);if(dose&&q.t>=start&&q.t<=end&&Number.isFinite(q.v)&&!history.doseEstimates.some(x=>x.dose.id===dose.id))history.doseEstimates.push({t:q.t,v:q.v,dose});}
- const bounds=chartBounds(key),preferred=phPreferred(),dataValues=[...plotted.filter(p=>!p.e.chart_context_only).map(p=>p.v),...chartModelValues(projection,start,end),...chartModelValues(prior,start,end),...history.bridges.flatMap(b=>b.points.filter(p=>p.t>=start&&p.t<=end).map(p=>p.v)),...history.doseEstimates.filter(p=>p.t>=start&&p.t<=end).map(p=>p.v)].filter(Number.isFinite),scale=chartUiScale(key,dataValues,[bounds.lower,bounds.upper,...(key==='ph'?[preferred.lower,preferred.upper]:[]),...(key==='fc_ppm'?[num($('fcTarget').value)||5]:[])]),{bottom,top}=scale,geometry=chartUiGeometry(options);
+ const bounds=chartBounds(key),preferred=phPreferred(),dataValues=[...plotted.filter(p=>!p.e.chart_context_only).map(p=>p.v),...chartModelValues(projection,start,end),...chartModelValues(prior,start,end),...history.bridges.flatMap(b=>b.points.filter(p=>p.t>=start&&p.t<=end).map(p=>p.v)),...history.doseEstimates.filter(p=>p.t>=start&&p.t<=end).map(p=>p.v)].filter(Number.isFinite),scale=chartUiScale(key,dataValues,[bounds.lower,bounds.upper,...(key==='ph'?[preferred.lower,preferred.upper]:[]),...(key==='fc_ppm'?[num($('fcTarget').value)||5]:[])],options.target==='expandedChart'&&outlookView?.scale),{bottom,top}=scale,geometry=chartUiGeometry(options);
  const x=e=>50+470*(chartTime(e)-start)/Math.max(1,end-start),y=v=>chartUiValueY(key,v,scale,geometry),at=t=>x({timestamp:new Date(t).toISOString()}),inspectionId=(options.target||'trendCharts')+'-'+key;chartInspection.set(inspectionId,{key,plotted,projection,start,end,statsStart:window.start,events,history,geometry,scale});x.start=start;
  const title=e=>e.timestamp+' · '+label(e)+(modelTime(e)==null?' · time unknown':''),detail=(e,prefix='')=>' tabindex="0" role="button" data-trend-detail="'+esc(prefix+title(e))+'" aria-label="'+esc(prefix+title(e))+'"';
  const markers=events.filter(e=>e.type==='chemical_addition'||$('trendActivity').checked&&(e.type==='soak'||(isExposure(e)&&e.exposure.kind==='jets'||aerationSessionStart(e)))||e.type==='water_change'&&e.full).filter(e=>chartTime(e)>=start&&chartTime(e)<=end),segments=history.bridges.map(b=>'<polyline data-chart-trend="calculated-between"'+(b.interpolated?' data-history-interpolation="true"':'')+(b.conditional?' data-history-scenario="true" stroke-dasharray="3 3"':'')+' points="'+b.points.map(p=>at(p.t)+','+y(p.v)).join(' ')+'" fill="none" stroke="#65e5bc" stroke-width="2"><title>'+esc(b.description||'Calculated between points; endpoint-constrained reconstruction, not sampled or a forward forecast.')+'</title></polyline>').join('');
@@ -1432,7 +1433,7 @@ function setupChartScreen(){const toolbar=document.createElement('div');toolbar.
 setupChartScreen();
 function chartInputTime(t){return SpaTime.input(t)}
 function updateExpandedChart(){const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start){$('chartRangeError').textContent='Choose an end time after the start time.';return}$('chartRangeError').textContent='';preciseCharts(activeEvents(),{target:'expandedChart',key:expandedChartKey,range:{start,end}});$('expandedChart').querySelector('[data-expand-chart]')?.remove();const key=$('expandedChart').querySelector('.chart-key');if(key)key.open=false}
-function openExpandedChart(key){expandedChartKey=key;$('expandedChartTitle').textContent=({fc_ppm:'Free chlorine',ph:'pH',ta_ppm:'Total alkalinity',ch_ppm:'Calcium hardness'})[key];const range=chartWindow(activeEvents(),key,$('trendWindow').value||'14');$('chartStart').value=chartInputTime(range.start??Date.now()-14*86400000);$('chartEnd').value=chartInputTime(Math.max(range.end,Date.now()+3*86400000));$('expandedChartDetail').textContent='';updateExpandedChart();chartViewer.showModal();syncChartFullscreenButton()}
+function openExpandedChart(key,outlook=null){const now=Date.now();expandedChartKey=key;$('expandedChartTitle').textContent=({fc_ppm:'Free chlorine',ph:'pH',ta_ppm:'Total alkalinity',ch_ppm:'Calcium hardness'})[key];const range=outlook?{start:now-86400000,end:now+2*86400000}:chartWindow(activeEvents(),key,$('trendWindow').value||'14');$('chartStart').value=chartInputTime(range.start??Date.now()-14*86400000);$('chartEnd').value=chartInputTime(outlook?range.end:Math.max(range.end,now+3*86400000));$('expandedChartDetail').textContent='';updateExpandedChart();chartViewer.showModal();syncChartFullscreenButton()}
 $('trendCharts').addEventListener('click',e=>{const button=e.target.closest('[data-expand-chart]');if(button)openExpandedChart(button.dataset.expandChart)});
 $('closeChart').onclick=()=>chartViewer.close();$('applyChartRange').onclick=updateExpandedChart;
 for(const [button,scale,shift] of [['chartZoomIn',.5,0],['chartZoomOut',2,0],['chartEarlier',1,-.5],['chartLater',1,.5]])$(button).onclick=()=>{const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start){updateExpandedChart();return}const span=end-start,center=(start+end)/2+span*shift;$('chartStart').value=chartInputTime(center-span*scale/2);$('chartEnd').value=chartInputTime(center+span*scale/2);updateExpandedChart()};
@@ -1519,6 +1520,8 @@ function buildDecayModel(events,includeHistorical=true,at=localNow(),phase='afte
     const a=points[i-1],b=points[i],start=modelTime(a),end=modelTime(b),hours=(end-start)/3600000,fill=effectiveModelFill(a,events);
     let reason=!fill||fill!==effectiveModelFill(b,events)?'Unknown or different fill':hours<.5||hours>48?'Interval outside 0.5–48 hours':a.fc_ppm<=0||b.fc_ppm<=0?'Zero reading cannot fit logarithmic decay':b.fc_ppm>=a.fc_ppm?'FC did not decrease':null;
     if(!reason&&conditionTransition(events,a,b))reason='Operating conditions changed or conflicted during interval';
+    const quality=fcRecoveryBetween(events,a,b);
+    if(quality&&quality.appearance!=='foamy')reason='Water recovery: '+quality.appearance;
     if(tabletOverlap(events,start,end,fill).length)reason='Ongoing trichlor tablet release overlaps; not ordinary chlorine decay';
     const overlapping=events.filter(e=>(isExposure(e)||aerationSessionStart(e)||['chemical_addition','soak','water_change','water_top_off'].includes(e.type))&&e.id!==a.id&&e.id!==b.id&&((isExposure(e)||aerationSessionStart(e))&&effectiveModelFill(e,events)===fill&&fcDisturbance(e,start,end)||(modelTime(e)!=null&&timelineOrder(e,a)>0&&timelineOrder(e,b)<0)||(modelTime(e)==null&&e.timestamp.slice(0,10)>=a.timestamp.slice(0,10)&&e.timestamp.slice(0,10)<=b.timestamp.slice(0,10))));
     const balancing=overlapping.filter(isFcBalancingAddition),disruptive=overlapping.filter(e=>!isFcBalancingAddition(e));
@@ -1527,10 +1530,10 @@ function buildDecayModel(events,includeHistorical=true,at=localNow(),phase='afte
     if([a,b].some(e=>['left_open','blown_open'].includes(e.cover_condition)))reason=reason||'Sample reports an open cover';
     if(overlapping.some(e=>e.type==='water_change'||e.type==='water_top_off'))reason=reason||'Possible water replacement overlaps';
     if(reason){rejected.push({a,b,reason});continue}
-    const ambiguous=disruptive.length>0,historical=!!(a.historical||b.historical),confirmed=!historical&&!balancing.length&&confirmedInterval(a,b),weight=(ambiguous?.1:historical||!confirmed?.35:1)*(balancing.length?.75:1),k=Math.log(a.fc_ppm/b.fc_ppm)/hours;
+    const ambiguous=disruptive.length>0,historical=!!(a.historical||b.historical),confirmed=!historical&&!balancing.length&&confirmedInterval(a,b),weight=(ambiguous?.1:historical||!confirmed?.35:1)*(balancing.length?.75:1)*(quality?.appearance==='foamy'?.25:1),k=Math.log(a.fc_ppm/b.fc_ppm)/hours;
     const cya=calculatedCya(events,a.timestamp,'before'),endCya=calculatedCya(events,b.timestamp,'before');
     if(cya.band!==endCya.band){rejected.push({a,b,reason:'CYA band changed during interval'});continue}
-    intervals.push({a,b,hours,k,weight,ambiguous,historical,confirmed,overlapping,balancing,cya:cya.value,cyaBand:cya.band,maintenance:maintenanceContext(events,a.timestamp)});
+    intervals.push({a,b,hours,k,weight,...(quality?{appearance:quality.appearance}:{}),ambiguous,historical,confirmed,overlapping,balancing,cya:cya.value,cyaBand:cya.band,maintenance:maintenanceContext(events,a.timestamp)});
   }
   const currentCya=calculatedCya(events,at,phase),candidates=intervals.filter(x=>(includeHistorical||!x.historical)&&!x.ambiguous&&!x.a.historical?.analysis_excluded&&!x.b.historical?.analysis_excluded),primary=candidates.filter(x=>!x.historical||x.a.historical?.primary_verified===true&&x.b.historical?.primary_verified===true),eligible=(primary.length?primary:candidates).filter(x=>!localCyaOnly||x.cyaBand===currentCya.band||x.cyaBand!=null&&currentCya.band!=null&&Math.abs(x.cyaBand-currentCya.band)<=5);
   const bands=[...new Set(eligible.filter(x=>x.cyaBand!=null).map(x=>x.cyaBand))].sort((a,b)=>a-b).map(band=>{const rows=eligible.filter(x=>x.cyaBand===band),weight=rows.reduce((s,x)=>s+x.weight,0);return {band,count:rows.length,k:rows.reduce((s,x)=>s+x.k*x.weight,0)/weight}});
@@ -1750,8 +1753,8 @@ function actionContext(events,now=Date.now(),projections={}){
  }
  const phSample=sampleFor('ph'),lastBalance=current.filter(e=>e.type==='chemical_addition'&&(theoreticalTaChange(e,current)!=null||/boric[ _-]?acid/i.test(chemicalName(e)))).at(-1),lastSanitizer=current.filter(e=>doseAffectsChart(e,'fc_ppm')).at(-1),pendingBalance=!!lastBalance&&['ph','ta_ppm'].some(key=>{const sample=sampleFor(key);return !sample||timelineOrder(sample,lastBalance)<0}),pendingSanitizer=!!lastSanitizer&&(!sampleFor('fc_ppm')||timelineOrder(sampleFor('fc_ppm'),lastSanitizer)<0);
  let acidTaAfter=null;if(phSample?.acid_demand_drops>0&&Number.isFinite(phSample.acid_demand_target_ph)&&phSample.acid_demand_target_ph<(phSample.ph??phSample.ph_bounds?.value??phSample.ph_bounds?.minimum??0)&&!after(phSample,'ph').length&&Number.isFinite(facts.ta_ppm.value)&&facts.ta_ppm.kind!=='estimate'&&facts.ta_ppm.kind!=='unknown'){const mass=taylorAcidMass(phSample.acid_demand_drops,fillVolume(events,phSample.timestamp));acidTaAfter=facts.ta_ppm.value+theoreticalTaChange({product:'Leisure Time Spa Down',amount:mass,unit:'grams',timestamp:phSample.timestamp},events)}
- const appearance=current.filter(e=>e.water_appearance).at(-1),cya=calculatedCya(events,localNow()),limits={fc_ppm:chartBounds('fc_ppm'),ph:chartBounds('ph'),ta_ppm:chartBounds('ta_ppm'),ch_ppm:chartBounds('ch_ppm')};
- return {fill,now,facts,limits,fcTestHigh:!!chlorineHold||(sampleFor('fc_ppm')?.fc_ppm??0)>10,aerationActive:jets.active,needsPostAerationBalance:!!(jets.needsRetest(sampleFor('ph'))||jets.needsRetest(sampleFor('ta_ppm'))),acidTaAfter,pendingBalance,pendingSanitizer,lastBalance,lastSanitizer,appearance:appearance&&now-modelTime(appearance)<=48*3600000?appearance.water_appearance:null,cya:cya.issues.length?null:cya.value,cyaTarget:config?.targets?.cya_ppm??30,aerationIds:jets.ids,evidence:current.filter(e=>['chemistry','chemical_addition','soak','water_top_off','water_change'].includes(e.type)||isExposure(e)||aerationSessionStart(e)).map(e=>e.id)};
+ const recovery=waterRecovery(events,now,fill),appearance=current.filter(e=>e.water_appearance).at(-1),cya=calculatedCya(events,localNow()),limits={fc_ppm:chartBounds('fc_ppm'),ph:chartBounds('ph'),ta_ppm:chartBounds('ta_ppm'),ch_ppm:chartBounds('ch_ppm')};
+ return {fill,now,facts,limits,fcTestHigh:!!chlorineHold||(sampleFor('fc_ppm')?.fc_ppm??0)>10,aerationActive:jets.active,needsPostAerationBalance:!!(jets.needsRetest(sampleFor('ph'))||jets.needsRetest(sampleFor('ta_ppm'))),acidTaAfter,pendingBalance,pendingSanitizer,lastBalance,lastSanitizer,recovery,appearance:recovery?.appearance??(appearance?.water_appearance==='clear'?'clear':null),cya:cya.issues.length?null:cya.value,cyaTarget:config?.targets?.cya_ppm??30,aerationIds:jets.ids,evidence:current.filter(e=>['chemistry','chemical_addition','soak','water_top_off','water_change'].includes(e.type)||isExposure(e)||aerationSessionStart(e)).map(e=>e.id)};
 }
 function buildActionPlan(c){
  const cards=[],f=c.facts,limits=c.limits,add=(id,priority,title,reason,steps,focus='fc')=>cards.push({id,priority,title,reason,steps,focus}),state=key=>actionRange(f[key],limits[key]),ph=state('ph'),ta=state('ta_ppm'),fc=state('fc_ppm'),interference=c.fcTestHigh||f.fc_ppm?.value>10;
@@ -1781,7 +1784,7 @@ function buildActionPlan(c){
  }
  const ch=state('ch_ppm');if(ch==='low')add('ch-low',50,'Review calcium hardness', 'CH is below your selected alert.', ['Finish any active pH/TA correction first.','Confirm CH, then follow a spa-compatible calcium increaser’s label if an adjustment is needed.'],'ch');else if(ch==='high')add('ch-high',50,'Review high calcium hardness','Adding another balancing chemical does not remove calcium.',['Confirm CH and source-water hardness.','Consider an appropriate partial water replacement, then retest chemistry; do not log evaporation top-off as dilution.'],'ch');
  if(c.cya!=null&&c.cya>=c.cyaTarget&&/dichlor/i.test(chemicalName(c.lastSanitizer??{})))add('cya-switch',40,'Your dichlor ramp has reached its target','CYA ≈'+c.cya.toFixed(0)+' ppm versus your '+c.cyaTarget+' ppm target.', ['For your chosen routine, switch from dichlor to liquid chlorine rather than continuing to add CYA.','Base the next sanitizer dose on measured FC; this is not an instruction to add chlorine now.'],'fc');
- if(f.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))add('water-quality',8,'Check water quality before routine balancing','Recent appearance or CC needs attention; pH/TA alone may not explain it.',['Check FC and CC, and confirm the water’s current appearance.','Inspect/rinse filters as appropriate. Follow product/manufacturer troubleshooting; do not guess a shock dose.','Avoid using water that is cloudy or has unresolved sanitizer problems.'],'fc');
+ if(c.recovery||f.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))add('water-quality',8,'Check water quality before routine balancing','Recent appearance or CC needs attention; pH/TA alone may not explain it.',['Check FC and CC, and confirm the water’s current appearance.','Inspect/rinse filters as appropriate. Follow product/manufacturer troubleshooting; do not guess a shock dose.','Avoid using water that is cloudy or has unresolved sanitizer problems.'],'fc');
  focusNextSteps(cards,c,ph,ta);
  return {cards:cards.sort((a,b)=>a.priority-b.priority),scenario:ph+'-'+ta,interference};
 }
@@ -2014,6 +2017,35 @@ function historyConditionDetails(id){
   return '<li>'+esc(conditionText(key,event.effective_conditions[key]))+(c?' · observed; differs from '+esc(conditionText(key,c.inherited)):'')+' · since '+esc(row.timestamp.replace('T',' '))+'</li>';
  });
  return '<details'+(event.condition_conflicts.length?' open':'')+'><summary>Operating conditions</summary><ul>'+items.join('')+'</ul></details>';
+}
+// Derive from active records on each replay. A missing observation is not clear.
+// A recovery sample can start a new pair, but cannot validate the preceding gap.
+function waterRecovery(events,end,fill,start=end){
+ if(!events.some(e=>e.water_appearance&&e.water_appearance!=='clear'))return null;
+ const relevant=events.filter(e=>!e.historical&&(e.water_appearance||e.type==='chemistry'&&Number.isFinite(e.fc_ppm))&&
+  modelTime(e)!=null&&modelTime(e)<=end&&effectiveModelFill(e,events)===fill).sort(timelineOrder);
+ let active=null,overlap=null;
+ for(const e of relevant){
+  const at=modelTime(e),appearance=e.water_appearance;
+  if(appearance&&appearance!=='clear'){
+   if(!active||appearance!=='foamy'||active.appearance==='foamy')active={appearance,since:at};
+   active.awaitingFc=false;
+  }else if(active&&at>active.since){
+   if(appearance==='clear')active.awaitingFc=true;
+   if(active.awaitingFc&&e.type==='chemistry'&&Number.isFinite(e.fc_ppm)){
+    if(at>start&&(!overlap||active.appearance!=='foamy'))overlap=active;
+    active=null;
+   }
+  }
+ }
+ return overlap&&overlap.appearance!=='foamy'?overlap:active||overlap;
+}
+function fcRecoveryBetween(events,a,b){
+ return waterRecovery(events,modelTime(b),effectiveModelFill(a,events),modelTime(a));
+}
+function recoveryMessage(r){
+ return r.awaitingFc?'Water reported clear. Test FC to re-establish the baseline.':
+  'FC forecast less reliable · '+(r.appearance==='other'?'unusual water appearance':r.appearance+' water')+'. Avoid soaking. Check FC, CC, pH and filtration; log Clear and retest FC once resolved.';
 }
 // Owner-only, local-first queue. Queue tokens never enter the spa event schema.
 const EVENT_SYNC_QUEUE_KEY='j365_event_sync_queue_v1';
@@ -2411,8 +2443,8 @@ function setupMobileFinish(){
 function chartUiScalePreference(key) {
   try { const p=JSON.parse(localStorage.getItem('j365_chart_scale_'+key)||'{}');return ['auto','limits','custom'].includes(p.mode)?p:{mode:'auto'}; } catch { return {mode:'auto'}; }
 }
-function chartUiScale(key,data,limits) {
-  const p=chartUiScalePreference(key),finite=data.filter(Number.isFinite),fallback=limits.filter(Number.isFinite);
+function chartUiScale(key,data,limits,override=null) {
+  const p=override||chartUiScalePreference(key),finite=data.filter(Number.isFinite),fallback=limits.filter(Number.isFinite);
   if(key==='ph'&&p.mode!=='custom'&&[...finite,...fallback].every(v=>v>=7&&v<=8))return {bottom:7,top:8,step:.2,minor:.1,mode:p.mode,labelDecimals:1};
   const values=[...finite,...fallback];
   let lo=Math.min(...values),hi=Math.max(...values),floor=key==='ph'?.1:key==='fc_ppm'?.2:5;
@@ -2468,6 +2500,14 @@ function chartUiTimeAxis(start,end,g) {
 }
 function chartUiReadout(node,result,meta) {
   if(!node)return;
+  if(outlookView&&Number.isFinite(outlookView.at)&&meta.geometry?.expanded&&Math.abs(result.time-outlookView.at)<1){
+    const at=outlookView.at;
+    const text=dashboardForecast(meta.projection,meta.key,{id:true},[['',at]],Date.now()).cells[0];
+    if(text!=='—'){
+      node.innerHTML='<strong>'+esc(text.replace('*','')+(meta.key==='ph'?'':' ppm')+' · '+(text.endsWith('*')?'Extended forecast':'Forecast'))+'</strong><span>'+esc(SpaTime.format(at,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' MT')+'</span>';
+      node.title=node.innerText;return;
+    }
+  }
   if(result.model_limit){
     const limit=result.model_limit;
     node.innerHTML='<strong>'+esc('≈'+limit.value+'+ · model limit')+'</strong><span>'+esc('Last measured: '+phLastMeasuredText(limit))+'</span>';node.title=result.text;return;
@@ -2552,10 +2592,14 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   const originalUpdate=updateExpandedChart;updateExpandedChart=function(){const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(Number.isFinite(start)&&Number.isFinite(end)&&end>start){$('expandedChartValue').textContent='';document.querySelector('#chartRangeControls .chart-model-details')?.remove();}originalUpdate();decorateAppCharts('expandedChart');};
   // Landscape's display:grid must never make a closed dialog cover the app.
   style.textContent+='#chartViewer.app-chart-screen:not([open]){display:none!important}';
-  const originalOpen=openExpandedChart;openExpandedChart=function(key){originalOpen(key);const p=chartUiScalePreference(key);$('chartScaleMode').options[0].textContent='Auto scale';$('chartScaleMode').value=p.mode==='limits'?'auto':p.mode;$('chartScaleMin').value=p.min??'';$('chartScaleMax').value=p.max??'';$('chartScaleError').textContent='';schedule(()=>{if(chartViewer.open)updateExpandedChart();});};
+  const originalOpen=openExpandedChart;openExpandedChart=function(key,outlook=null){
+    outlookView=outlook?{...outlook,scale:{mode:'auto'}}:null;
+    if(Number.isFinite(outlook?.at))chartPins.set('expandedChart-'+key,outlook.at);
+    originalOpen(key,outlook);
+    const p=outlook?{mode:'auto'}:chartUiScalePreference(key);$('chartScaleMode').options[0].textContent='Auto scale';$('chartScaleMode').value=p.mode==='limits'?'auto':p.mode;$('chartScaleMin').value=p.min??'';$('chartScaleMax').value=p.max??'';$('chartScaleError').textContent='';schedule(()=>{if(chartViewer.open)updateExpandedChart();});};
   controls.addEventListener('click',e=>{const p=e.target.closest('[data-chart-preset]');for(const b of controls.querySelectorAll('[data-chart-preset]'))b.setAttribute('aria-pressed',String(b===p));if(!p)return;$('chartRangeControls').open=false;const now=Date.now(),hours=p.dataset.chartPreset==='24h'?24:p.dataset.chartPreset==='7d'?168:336,future=Math.min(72,hours/4),range=p.dataset.chartPreset==='Fill'?chartWindow(activeEvents(),expandedChartKey,'fill'):null;$('chartStart').value=chartInputTime(range?.start??now-(hours-future)*3600000);$('chartEnd').value=chartInputTime(now+(range?72:future)*3600000);updateExpandedChart();});
-  $('chartScaleMode').onchange=()=>{if($('chartScaleMode').value==='custom'){$('chartRangeControls').open=true;$('chartScaleMin').focus();return;}localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:$('chartScaleMode').value}));updateExpandedChart();};
-  $('applyChartScale').onclick=()=>{const min=num($('chartScaleMin').value),max=num($('chartScaleMax').value);if(min==null||max==null||min<0||max<=min){$('chartScaleError').textContent='Choose a maximum greater than the minimum.';return;}localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:'custom',min,max}));$('chartScaleMode').value='custom';$('chartScaleError').textContent='';$('chartRangeControls').open=false;updateExpandedChart();};
+  $('chartScaleMode').onchange=()=>{if($('chartScaleMode').value==='custom'){$('chartRangeControls').open=true;$('chartScaleMin').focus();return;}if(outlookView)outlookView.scale={mode:'auto'};else localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:$('chartScaleMode').value}));updateExpandedChart();};
+  $('applyChartScale').onclick=()=>{const min=num($('chartScaleMin').value),max=num($('chartScaleMax').value);if(min==null||max==null||min<0||max<=min){$('chartScaleError').textContent='Choose a maximum greater than the minimum.';return;}if(outlookView)outlookView.scale={mode:'custom',min,max};else localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:'custom',min,max}));$('chartScaleMode').value='custom';$('chartScaleError').textContent='';$('chartRangeControls').open=false;updateExpandedChart();};
   $('applyChartRange').addEventListener('click',()=>{if(!$('chartRangeError').textContent)$('chartRangeControls').open=false;});
   let resizeFrame,layoutWidth=window.innerWidth;window.addEventListener('resize',()=>{const widthChanged=layoutWidth!==window.innerWidth;layoutWidth=window.innerWidth;if(!widthChanged&&(!chartViewer.open||mobileEditableField(document.activeElement)||document.body.classList.contains('keyboard-open')))return;window.cancelAnimationFrame?.(resizeFrame);resizeFrame=schedule(()=>{if(chartViewer.open)updateExpandedChart();else requestUiCharts(activeEvents());});});
   setupTrendScreen();
@@ -2731,6 +2775,20 @@ function decorateTrendPlot(card,svg,meta,expanded){
     svg.insertAdjacentHTML('beforeend','<line data-now-line="" x1="'+x+'" x2="'+x+'" y1="'+g.top+'" y2="'+g.bottom+'" stroke="#e0f8ff" stroke-width="1.4" stroke-dasharray="4 3" pointer-events="none" vector-effect="non-scaling-stroke"/>');
     svg.insertAdjacentHTML('beforeend','<text data-now-label="" x="'+x+'" y="'+(expanded?g.top+g.font:g.top-5*g.scale)+'" text-anchor="middle" fill="#eefaff" font-size="'+g.font+'" stroke="#101c23" stroke-width="4" paint-order="stroke" pointer-events="none">Now</text>');
   }
+  if(key==='fc_ppm'&&p?.recovery){
+    const warning=document.createElement('small');warning.className='water-recovery';
+    warning.textContent='Water recovery · FC forecast less reliable';
+    svg.before(warning);
+  }
+  if(expanded&&outlookView&&p){
+    chartThresholdSummary(p,key,now,(side,at,extended)=>{
+      if(at>end||at<=now||at>=(p.forecast_stop??Infinity))return;
+      const x=50+470*(at-start)/(end-start),cy=y(b[side]);
+      if(cy<g.top||cy>g.bottom)return;
+      const label=side==='lower'?'Low':'High';
+      svg.insertAdjacentHTML('beforeend','<g data-outlook-crossing="" pointer-events="none"><circle cx="'+x+'" cy="'+cy+'" r="'+4*g.scale+'" fill="#ffd092" stroke="#122631"/><text x="'+(x+(x>390?-8:8)*g.scale)+'" text-anchor="'+(x>390?'end':'start')+'" y="'+(cy+(cy<g.top+g.font*2?1.6:-.65)*g.font)+'" font-size="'+g.font+'" fill="#ffd092" paint-order="stroke" stroke="#122631" stroke-width="3">'+label+' ≈'+esc(SpaTime.format(at,{weekday:'short',hour:'numeric',minute:'2-digit'}))+(extended?'*':'')+'</text></g>');
+    });
+  }
   if(expanded){
     const legend=card.querySelector('.chart-key');
     legend.querySelector('summary').textContent='Chart key · targets · stats';
@@ -2802,7 +2860,7 @@ function setupTrendScreen(){
   $('chartCustom').setAttribute('aria-controls',range.id);
   range.addEventListener('toggle',()=>$('chartCustom').setAttribute('aria-expanded',String(range.open)));
   const resetPresets=()=>chartViewer.querySelectorAll('[data-chart-preset]').forEach(b=>b.setAttribute('aria-pressed','false'));
-  chartViewer.addEventListener('close',()=>{range.open=false;resetPresets();});
+  chartViewer.addEventListener('close',()=>{range.open=false;resetPresets();if(outlookView)chartPins.delete('expandedChart-'+expandedChartKey);outlookView=null;});
   range.addEventListener('click',e=>{
     if(e.target.closest('#applyChartRange,.trend-adjust button'))resetPresets();
   });
@@ -3002,6 +3060,7 @@ function batherCalibration(events,now){
    reject('Ambiguous readings, fill or timing');continue;
   }
   if(a.fc_ppm<=0||b.fc_ppm<=0){reject('Depleted FC');continue;}
+  if(fcRecoveryBetween(active,a,b)){reject('Water recovery');continue;}
   if(conditionTransition(ordered,a,b)||tabletOverlap(ordered,start,end,fill).length||
      ordered.some(e=>isExposure(e)&&fcDisturbance(e,start,end)||aerationSessionStart(e)&&modelTime(e)<end||
       e.type==='soak'&&modelTime(e)<start&&endOf(e)>start-6*hour)||
@@ -3106,6 +3165,7 @@ function batherEffects(rows){
 // Owner-only calculator; never save a dose, mark a test or authorize bathing.
 function postSoakPlan(events,p,now,next,residual,limits,profile){
  const stop=reason=>({reason}),hour=3600000;
+ if(p?.recovery)return stop(recoveryMessage(p.recovery));
  const last=events.filter(e=>e.type==='soak'&&modelTime(e)!=null&&modelTime(e)<=now).sort(timelineOrder).at(-1);
  const end=last&&modelTime(last)+last.duration_minutes*60000;
  const anchor=p?.points?.[0],k=p?.points?.at(-1)?.k??p?.model?.k;
@@ -3181,7 +3241,7 @@ function soakDemand(fit,count,minutes,showered){
 }
 function soakScenario(p,start,count,showered,lower){
  const fit=p?.soakFit,k=p?.points?.at(-1)?.k??p?.model?.k;
- if(!Number.isFinite(start)||!Number.isFinite(p?.current)||p.blocked||p.tablet_context?.active||
+ if(p?.recovery||!Number.isFinite(start)||!Number.isFinite(p?.current)||p.blocked||p.tablet_context?.active||
     p.strip_scenarios||!Number.isFinite(fit?.rate)||fit.rate<=0||!Number.isFinite(fit.entry)||fit.entry<0||
     !(k>0)||!Number.isFinite(k)||!(lower>0)||!Number.isInteger(count)||count<1||count>6)return null;
  const before=chartProjectionValue(p,start);
@@ -3215,7 +3275,7 @@ function soakCapacityText(s){
  return label+(s.extended(Math.min(n,120))?'*':'');
 }
 function soakForecastAvailable(c,p){
- return c.facts.fc_ppm?.id&&!c.facts.fc_ppm.guidance_hold&&!c.aerationActive&&Number.isFinite(p?.current);
+ return !p?.recovery&&c.facts.fc_ppm?.id&&!c.facts.fc_ppm.guidance_hold&&!c.aerationActive&&Number.isFinite(p?.current);
 }
 function soakRangeNotice(value,{lower,upper}){
  return value>upper?'FC above '+upper+' ppm':value<=lower?'FC '+(value===lower?'at':'below')+' '+lower+' ppm':'';
@@ -3599,9 +3659,9 @@ function setupAppWorkflow(){
   };
   const safeActivity=a=>a!=='water_change_full'&&[...$('maintenanceActivity').options].some(o=>o.value===a);
   if(safeActivity(prefs.service)){$('maintenanceActivity').value=prefs.service;maintenanceUI();}
-  const originalOpen=openExpandedChart;openExpandedChart=function(key){originalOpen(key);const preset=prefs.chartPresets?.[key],view=prefs.chartViews?.[key];if(['24h','7d','14d','Fill'].includes(preset))document.querySelector('[data-chart-preset="'+preset+'"]')?.click();else if(view&&Number.isFinite(view.start)&&Number.isFinite(view.end)&&view.end>view.start&&view.end-view.start<=366*86400000){$('chartStart').value=chartInputTime(view.start);$('chartEnd').value=chartInputTime(view.end);updateExpandedChart();}};
-  document.querySelector('.chart-quick-controls').addEventListener('click',e=>{const preset=e.target.closest('[data-chart-preset]');if(preset&&expandedChartKey){prefs.chartPresets={...prefs.chartPresets,[expandedChartKey]:preset.dataset.chartPreset};persist();}});
-  const rememberView=()=>{if($('chartRangeError').textContent||!expandedChartKey)return;const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return;prefs.chartViews={...prefs.chartViews,[expandedChartKey]:{start,end}};if(prefs.chartPresets)delete prefs.chartPresets[expandedChartKey];persist();};
+  const originalOpen=openExpandedChart;openExpandedChart=function(key,outlook=null){originalOpen(key,outlook);if(outlook)return;const preset=prefs.chartPresets?.[key],view=prefs.chartViews?.[key];if(['24h','7d','14d','Fill'].includes(preset))document.querySelector('[data-chart-preset="'+preset+'"]')?.click();else if(view&&Number.isFinite(view.start)&&Number.isFinite(view.end)&&view.end>view.start&&view.end-view.start<=366*86400000){$('chartStart').value=chartInputTime(view.start);$('chartEnd').value=chartInputTime(view.end);updateExpandedChart();}};
+  document.querySelector('.chart-quick-controls').addEventListener('click',e=>{const preset=e.target.closest('[data-chart-preset]');if(!outlookView&&preset&&expandedChartKey){prefs.chartPresets={...prefs.chartPresets,[expandedChartKey]:preset.dataset.chartPreset};persist();}});
+  const rememberView=()=>{if(outlookView||$('chartRangeError').textContent||!expandedChartKey)return;const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return;prefs.chartViews={...prefs.chartViews,[expandedChartKey]:{start,end}};if(prefs.chartPresets)delete prefs.chartPresets[expandedChartKey];persist();};
   for(const id of ['applyChartRange','chartEarlier','chartLater','chartZoomIn','chartZoomOut'])$(id).addEventListener('click',rememberView);
   const fingers=new Set();let pinched=false;$('expandedChart').addEventListener('pointerdown',e=>{if(!e.target.closest('svg'))return;fingers.add(e.pointerId);if(fingers.size>1)pinched=true;});for(const type of ['pointerup','pointercancel'])$('expandedChart').addEventListener(type,e=>{fingers.delete(e.pointerId);if(!fingers.size&&pinched){rememberView();pinched=false;}});
   // One visible entry summary, one actual submit path. Nothing stages or saves
@@ -4043,7 +4103,7 @@ function savedFcReview(c,events){
     c.pendingSanitizer||c.aerationActive||c.fcTestHigh||actionRange(f,c.limits.fc_ppm)!=='low'||
     isStripParameter(sample,'fc_ppm')||sample.historical||sample.fc_ppm!==f.value||
     effectiveModelFill(sample,events)!==c.fill||tabletContext(events,c.now)?.active||
-    c.facts.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))return null;
+    c.recovery||c.facts.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))return null;
  const at=modelTime(sample);
  if(!Number.isFinite(at)||at>c.now||c.now-at>3600000)return null;
  const target=num($('targetFc').value),product=productForRole('bleach');
@@ -4188,6 +4248,10 @@ function renderWaterDashboard(panel,context,actions,projections){
  const tiles=panel.querySelector('.current-estimates');
  if(!tiles)return;
  tiles.after(actions);
+ if(context.recovery){
+  const notice=document.createElement('p');notice.className='water-recovery';notice.setAttribute('role','status');
+  notice.textContent=recoveryMessage(context.recovery);actions.after(notice);
+ }
  const {now,facts}=context,events=activeEvents(),times=dashboardTimes(now);
  const rows=[];
  let extended=false,hasValues=false,chlorine;
@@ -4207,7 +4271,7 @@ function renderWaterDashboard(panel,context,actions,projections){
   if(result.cells.some(v=>v!=='—'))hasValues=true;
   const timing=[result.timing,result.note].filter(Boolean).join(' · ');
   const link='<button type="button" data-outlook-chart="'+key+'" aria-label="Open '+name+' trend">'+name+' ›</button>';
-  rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+link+'</th>'+result.cells.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>');
+  rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+link+'</th>'+result.cells.map((v,i)=>'<td>'+(v==='—'?v:'<button type="button" data-outlook-at="'+times[i][1]+'" aria-label="'+name+' '+times[i][0]+' '+SpaTime.format(times[i][1],{hour:'numeric'})+' MT '+esc(v)+'">'+esc(v)+'</button>')+'</td>').join('')+'</tr>');
   if(timing)rows.push('<tr class="outlook-timing"><td colspan="3" title="'+esc(result.detail||'')+'">'+esc(timing)+'</td></tr>');
   rows.push('</tbody>');
  }
@@ -4218,7 +4282,11 @@ function renderWaterDashboard(panel,context,actions,projections){
   addSoakPlanner(outlook,context,chlorine,times);
   outlook.onclick=e=>{
    const row=e.target.closest('[data-outlook]');
-   if(row)openExpandedChart(row.dataset.outlook);
+   if(!row)return;
+   const point=e.target.closest('[data-outlook-at]');
+   if(!point&&e.target.closest('tr:first-child td'))return;
+   const selected=point||row.querySelector('[data-outlook-at]');
+   openExpandedChart(row.dataset.outlook,{at:selected?Number(selected.dataset.outlookAt):null});
   };
   // Keep urgent decisions ahead of the forecast without hiding any alerts.
   const last=[...panel.querySelectorAll(':scope > .action-card')].at(-1);
@@ -4276,6 +4344,9 @@ body.app-ui:not(.guest-mode) #headerMaintenance:not([open]) summary:after{conten
 #waterOutlook thead th:not(:first-child),#waterOutlook small{font-size:11px;font-weight:500;color:var(--water-dim)}
 #waterOutlook tbody th{font-size:13px;color:var(--water-dim)}
 #waterOutlook tbody{cursor:pointer}
+#waterOutlook [data-outlook-at]{display:block;text-align:right;width:100%;min-height:44px;color:inherit;font:inherit;font-weight:600;font-variant-numeric:tabular-nums;padding:0;margin:0;background:none;border:0}
+#waterOutlook [data-outlook-at]:active{background:#24424b}
+.water-recovery{font-size:14px;color:#ffda9e;line-height:1.45;margin:8px 0}
 #soakPlanner{border-top:1px solid var(--water-line);margin:4px 0 0;padding:0}
 #nextActions #soakPlanner summary{font-size:14px;color:var(--water-mint);padding:12px 0 4px;min-height:44px}
 #soakPlanner .party-times{display:flex;justify-content:space-between;margin:12px 0;color:var(--water-dim)}
@@ -6025,6 +6096,7 @@ function predictionErrorLearning(p,events,key,now=Date.now()){
  for(const r of validForecastReviews(events,key)){
   const at=modelTime(r.event),basis=r.prediction_basis;
   if(!Number.isFinite(r.error)||!Number.isFinite(r.anchor_time)||at==null||at>cutoff||r.anchor_time>=at||r.recalculation_available_at>cutoff||r.event.created_at&&parseSpaTime(r.event.created_at)>cutoff||isStripParameter(r.event,key)||r.event.historical||r.extrapolated&&basis?.version!==1)continue;
+  if(key==='fc_ppm'&&waterRecovery(events,at,effectiveModelFill(r.event,events),r.anchor_time))continue;
   if(tabletOverlap(events,r.anchor_time,at,effectiveModelFill(r.event,events)).length)continue;
   if(key!=='fc_ppm'&&highChlorineTest(events,effectiveModelFill(r.event,events),at))continue;
   const id=r.event.id??r.event.timestamp;if(seen.has(id))continue;seen.add(id);

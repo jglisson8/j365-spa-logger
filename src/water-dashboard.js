@@ -78,6 +78,10 @@ function renderWaterDashboard(panel,context,actions,projections){
  const tiles=panel.querySelector('.current-estimates');
  if(!tiles)return;
  tiles.after(actions);
+ if(context.recovery){
+  const notice=document.createElement('p');notice.className='water-recovery';notice.setAttribute('role','status');
+  notice.textContent=recoveryMessage(context.recovery);actions.after(notice);
+ }
  const {now,facts}=context,events=activeEvents(),times=dashboardTimes(now);
  const rows=[];
  let extended=false,hasValues=false,chlorine;
@@ -97,7 +101,7 @@ function renderWaterDashboard(panel,context,actions,projections){
   if(result.cells.some(v=>v!=='—'))hasValues=true;
   const timing=[result.timing,result.note].filter(Boolean).join(' · ');
   const link='<button type="button" data-outlook-chart="'+key+'" aria-label="Open '+name+' trend">'+name+' ›</button>';
-  rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+link+'</th>'+result.cells.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>');
+  rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+link+'</th>'+result.cells.map((v,i)=>'<td>'+(v==='—'?v:'<button type="button" data-outlook-at="'+times[i][1]+'" aria-label="'+name+' '+times[i][0]+' '+SpaTime.format(times[i][1],{hour:'numeric'})+' MT '+esc(v)+'">'+esc(v)+'</button>')+'</td>').join('')+'</tr>');
   if(timing)rows.push('<tr class="outlook-timing"><td colspan="3" title="'+esc(result.detail||'')+'">'+esc(timing)+'</td></tr>');
   rows.push('</tbody>');
  }
@@ -108,7 +112,11 @@ function renderWaterDashboard(panel,context,actions,projections){
   addSoakPlanner(outlook,context,chlorine,times);
   outlook.onclick=e=>{
    const row=e.target.closest('[data-outlook]');
-   if(row)openExpandedChart(row.dataset.outlook);
+   if(!row)return;
+   const point=e.target.closest('[data-outlook-at]');
+   if(!point&&e.target.closest('tr:first-child td'))return;
+   const selected=point||row.querySelector('[data-outlook-at]');
+   openExpandedChart(row.dataset.outlook,{at:selected?Number(selected.dataset.outlookAt):null});
   };
   // Keep urgent decisions ahead of the forecast without hiding any alerts.
   const last=[...panel.querySelectorAll(':scope > .action-card')].at(-1);
@@ -166,6 +174,9 @@ body.app-ui:not(.guest-mode) #headerMaintenance:not([open]) summary:after{conten
 #waterOutlook thead th:not(:first-child),#waterOutlook small{font-size:11px;font-weight:500;color:var(--water-dim)}
 #waterOutlook tbody th{font-size:13px;color:var(--water-dim)}
 #waterOutlook tbody{cursor:pointer}
+#waterOutlook [data-outlook-at]{display:block;text-align:right;width:100%;min-height:44px;color:inherit;font:inherit;font-weight:600;font-variant-numeric:tabular-nums;padding:0;margin:0;background:none;border:0}
+#waterOutlook [data-outlook-at]:active{background:#24424b}
+.water-recovery{font-size:14px;color:#ffda9e;line-height:1.45;margin:8px 0}
 #soakPlanner{border-top:1px solid var(--water-line);margin:4px 0 0;padding:0}
 #nextActions #soakPlanner summary{font-size:14px;color:var(--water-mint);padding:12px 0 4px;min-height:44px}
 #soakPlanner .party-times{display:flex;justify-content:space-between;margin:12px 0;color:var(--water-dim)}

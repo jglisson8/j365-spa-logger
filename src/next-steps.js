@@ -12,7 +12,7 @@ function savedFcReview(c,events){
     c.pendingSanitizer||c.aerationActive||c.fcTestHigh||actionRange(f,c.limits.fc_ppm)!=='low'||
     isStripParameter(sample,'fc_ppm')||sample.historical||sample.fc_ppm!==f.value||
     effectiveModelFill(sample,events)!==c.fill||tabletContext(events,c.now)?.active||
-    c.facts.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))return null;
+    c.recovery||c.facts.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))return null;
  const at=modelTime(sample);
  if(!Number.isFinite(at)||at>c.now||c.now-at>3600000)return null;
  const target=num($('targetFc').value),product=productForRole('bleach');

@@ -4,7 +4,7 @@ function soakDemand(fit,count,minutes,showered){
 }
 function soakScenario(p,start,count,showered,lower){
  const fit=p?.soakFit,k=p?.points?.at(-1)?.k??p?.model?.k;
- if(!Number.isFinite(start)||!Number.isFinite(p?.current)||p.blocked||p.tablet_context?.active||
+ if(p?.recovery||!Number.isFinite(start)||!Number.isFinite(p?.current)||p.blocked||p.tablet_context?.active||
     p.strip_scenarios||!Number.isFinite(fit?.rate)||fit.rate<=0||!Number.isFinite(fit.entry)||fit.entry<0||
     !(k>0)||!Number.isFinite(k)||!(lower>0)||!Number.isInteger(count)||count<1||count>6)return null;
  const before=chartProjectionValue(p,start);
@@ -38,7 +38,7 @@ function soakCapacityText(s){
  return label+(s.extended(Math.min(n,120))?'*':'');
 }
 function soakForecastAvailable(c,p){
- return c.facts.fc_ppm?.id&&!c.facts.fc_ppm.guidance_hold&&!c.aerationActive&&Number.isFinite(p?.current);
+ return !p?.recovery&&c.facts.fc_ppm?.id&&!c.facts.fc_ppm.guidance_hold&&!c.aerationActive&&Number.isFinite(p?.current);
 }
 function soakRangeNotice(value,{lower,upper}){
  return value>upper?'FC above '+upper+' ppm':value<=lower?'FC '+(value===lower?'at':'below')+' '+lower+' ppm':'';

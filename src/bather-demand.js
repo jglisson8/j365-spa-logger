@@ -20,6 +20,7 @@ function batherCalibration(events,now){
    reject('Ambiguous readings, fill or timing');continue;
   }
   if(a.fc_ppm<=0||b.fc_ppm<=0){reject('Depleted FC');continue;}
+  if(fcRecoveryBetween(active,a,b)){reject('Water recovery');continue;}
   if(conditionTransition(ordered,a,b)||tabletOverlap(ordered,start,end,fill).length||
      ordered.some(e=>isExposure(e)&&fcDisturbance(e,start,end)||aerationSessionStart(e)&&modelTime(e)<end||
       e.type==='soak'&&modelTime(e)<start&&endOf(e)>start-6*hour)||

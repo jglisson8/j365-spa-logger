@@ -11,6 +11,20 @@ function decorateTrendPlot(card,svg,meta,expanded){
     svg.insertAdjacentHTML('beforeend','<line data-now-line="" x1="'+x+'" x2="'+x+'" y1="'+g.top+'" y2="'+g.bottom+'" stroke="#e0f8ff" stroke-width="1.4" stroke-dasharray="4 3" pointer-events="none" vector-effect="non-scaling-stroke"/>');
     svg.insertAdjacentHTML('beforeend','<text data-now-label="" x="'+x+'" y="'+(expanded?g.top+g.font:g.top-5*g.scale)+'" text-anchor="middle" fill="#eefaff" font-size="'+g.font+'" stroke="#101c23" stroke-width="4" paint-order="stroke" pointer-events="none">Now</text>');
   }
+  if(key==='fc_ppm'&&p?.recovery){
+    const warning=document.createElement('small');warning.className='water-recovery';
+    warning.textContent='Water recovery · FC forecast less reliable';
+    svg.before(warning);
+  }
+  if(expanded&&outlookView&&p){
+    chartThresholdSummary(p,key,now,(side,at,extended)=>{
+      if(at>end||at<=now||at>=(p.forecast_stop??Infinity))return;
+      const x=50+470*(at-start)/(end-start),cy=y(b[side]);
+      if(cy<g.top||cy>g.bottom)return;
+      const label=side==='lower'?'Low':'High';
+      svg.insertAdjacentHTML('beforeend','<g data-outlook-crossing="" pointer-events="none"><circle cx="'+x+'" cy="'+cy+'" r="'+4*g.scale+'" fill="#ffd092" stroke="#122631"/><text x="'+(x+(x>390?-8:8)*g.scale)+'" text-anchor="'+(x>390?'end':'start')+'" y="'+(cy+(cy<g.top+g.font*2?1.6:-.65)*g.font)+'" font-size="'+g.font+'" fill="#ffd092" paint-order="stroke" stroke="#122631" stroke-width="3">'+label+' ≈'+esc(SpaTime.format(at,{weekday:'short',hour:'numeric',minute:'2-digit'}))+(extended?'*':'')+'</text></g>');
+    });
+  }
   if(expanded){
     const legend=card.querySelector('.chart-key');
     legend.querySelector('summary').textContent='Chart key · targets · stats';
@@ -82,7 +96,7 @@ function setupTrendScreen(){
   $('chartCustom').setAttribute('aria-controls',range.id);
   range.addEventListener('toggle',()=>$('chartCustom').setAttribute('aria-expanded',String(range.open)));
   const resetPresets=()=>chartViewer.querySelectorAll('[data-chart-preset]').forEach(b=>b.setAttribute('aria-pressed','false'));
-  chartViewer.addEventListener('close',()=>{range.open=false;resetPresets();});
+  chartViewer.addEventListener('close',()=>{range.open=false;resetPresets();if(outlookView)chartPins.delete('expandedChart-'+expandedChartKey);outlookView=null;});
   range.addEventListener('click',e=>{
     if(e.target.closest('#applyChartRange,.trend-adjust button'))resetPresets();
   });

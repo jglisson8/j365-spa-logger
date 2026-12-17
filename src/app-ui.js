@@ -2,8 +2,8 @@
 function chartUiScalePreference(key) {
   try { const p=JSON.parse(localStorage.getItem('j365_chart_scale_'+key)||'{}');return ['auto','limits','custom'].includes(p.mode)?p:{mode:'auto'}; } catch { return {mode:'auto'}; }
 }
-function chartUiScale(key,data,limits) {
-  const p=chartUiScalePreference(key),finite=data.filter(Number.isFinite),fallback=limits.filter(Number.isFinite);
+function chartUiScale(key,data,limits,override=null) {
+  const p=override||chartUiScalePreference(key),finite=data.filter(Number.isFinite),fallback=limits.filter(Number.isFinite);
   if(key==='ph'&&p.mode!=='custom'&&[...finite,...fallback].every(v=>v>=7&&v<=8))return {bottom:7,top:8,step:.2,minor:.1,mode:p.mode,labelDecimals:1};
   const values=[...finite,...fallback];
   let lo=Math.min(...values),hi=Math.max(...values),floor=key==='ph'?.1:key==='fc_ppm'?.2:5;
@@ -59,6 +59,14 @@ function chartUiTimeAxis(start,end,g) {
 }
 function chartUiReadout(node,result,meta) {
   if(!node)return;
+  if(outlookView&&Number.isFinite(outlookView.at)&&meta.geometry?.expanded&&Math.abs(result.time-outlookView.at)<1){
+    const at=outlookView.at;
+    const text=dashboardForecast(meta.projection,meta.key,{id:true},[['',at]],Date.now()).cells[0];
+    if(text!=='—'){
+      node.innerHTML='<strong>'+esc(text.replace('*','')+(meta.key==='ph'?'':' ppm')+' · '+(text.endsWith('*')?'Extended forecast':'Forecast'))+'</strong><span>'+esc(SpaTime.format(at,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' MT')+'</span>';
+      node.title=node.innerText;return;
+    }
+  }
   if(result.model_limit){
     const limit=result.model_limit;
     node.innerHTML='<strong>'+esc('≈'+limit.value+'+ · model limit')+'</strong><span>'+esc('Last measured: '+phLastMeasuredText(limit))+'</span>';node.title=result.text;return;
@@ -143,10 +151,14 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   const originalUpdate=updateExpandedChart;updateExpandedChart=function(){const start=parseSpaTime($('chartStart').value),end=parseSpaTime($('chartEnd').value);if(Number.isFinite(start)&&Number.isFinite(end)&&end>start){$('expandedChartValue').textContent='';document.querySelector('#chartRangeControls .chart-model-details')?.remove();}originalUpdate();decorateAppCharts('expandedChart');};
   // Landscape's display:grid must never make a closed dialog cover the app.
   style.textContent+='#chartViewer.app-chart-screen:not([open]){display:none!important}';
-  const originalOpen=openExpandedChart;openExpandedChart=function(key){originalOpen(key);const p=chartUiScalePreference(key);$('chartScaleMode').options[0].textContent='Auto scale';$('chartScaleMode').value=p.mode==='limits'?'auto':p.mode;$('chartScaleMin').value=p.min??'';$('chartScaleMax').value=p.max??'';$('chartScaleError').textContent='';schedule(()=>{if(chartViewer.open)updateExpandedChart();});};
+  const originalOpen=openExpandedChart;openExpandedChart=function(key,outlook=null){
+    outlookView=outlook?{...outlook,scale:{mode:'auto'}}:null;
+    if(Number.isFinite(outlook?.at))chartPins.set('expandedChart-'+key,outlook.at);
+    originalOpen(key,outlook);
+    const p=outlook?{mode:'auto'}:chartUiScalePreference(key);$('chartScaleMode').options[0].textContent='Auto scale';$('chartScaleMode').value=p.mode==='limits'?'auto':p.mode;$('chartScaleMin').value=p.min??'';$('chartScaleMax').value=p.max??'';$('chartScaleError').textContent='';schedule(()=>{if(chartViewer.open)updateExpandedChart();});};
   controls.addEventListener('click',e=>{const p=e.target.closest('[data-chart-preset]');for(const b of controls.querySelectorAll('[data-chart-preset]'))b.setAttribute('aria-pressed',String(b===p));if(!p)return;$('chartRangeControls').open=false;const now=Date.now(),hours=p.dataset.chartPreset==='24h'?24:p.dataset.chartPreset==='7d'?168:336,future=Math.min(72,hours/4),range=p.dataset.chartPreset==='Fill'?chartWindow(activeEvents(),expandedChartKey,'fill'):null;$('chartStart').value=chartInputTime(range?.start??now-(hours-future)*3600000);$('chartEnd').value=chartInputTime(now+(range?72:future)*3600000);updateExpandedChart();});
-  $('chartScaleMode').onchange=()=>{if($('chartScaleMode').value==='custom'){$('chartRangeControls').open=true;$('chartScaleMin').focus();return;}localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:$('chartScaleMode').value}));updateExpandedChart();};
-  $('applyChartScale').onclick=()=>{const min=num($('chartScaleMin').value),max=num($('chartScaleMax').value);if(min==null||max==null||min<0||max<=min){$('chartScaleError').textContent='Choose a maximum greater than the minimum.';return;}localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:'custom',min,max}));$('chartScaleMode').value='custom';$('chartScaleError').textContent='';$('chartRangeControls').open=false;updateExpandedChart();};
+  $('chartScaleMode').onchange=()=>{if($('chartScaleMode').value==='custom'){$('chartRangeControls').open=true;$('chartScaleMin').focus();return;}if(outlookView)outlookView.scale={mode:'auto'};else localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:$('chartScaleMode').value}));updateExpandedChart();};
+  $('applyChartScale').onclick=()=>{const min=num($('chartScaleMin').value),max=num($('chartScaleMax').value);if(min==null||max==null||min<0||max<=min){$('chartScaleError').textContent='Choose a maximum greater than the minimum.';return;}if(outlookView)outlookView.scale={mode:'custom',min,max};else localStorage.setItem('j365_chart_scale_'+expandedChartKey,JSON.stringify({mode:'custom',min,max}));$('chartScaleMode').value='custom';$('chartScaleError').textContent='';$('chartRangeControls').open=false;updateExpandedChart();};
   $('applyChartRange').addEventListener('click',()=>{if(!$('chartRangeError').textContent)$('chartRangeControls').open=false;});
   let resizeFrame,layoutWidth=window.innerWidth;window.addEventListener('resize',()=>{const widthChanged=layoutWidth!==window.innerWidth;layoutWidth=window.innerWidth;if(!widthChanged&&(!chartViewer.open||mobileEditableField(document.activeElement)||document.body.classList.contains('keyboard-open')))return;window.cancelAnimationFrame?.(resizeFrame);resizeFrame=schedule(()=>{if(chartViewer.open)updateExpandedChart();else requestUiCharts(activeEvents());});});
   setupTrendScreen();
