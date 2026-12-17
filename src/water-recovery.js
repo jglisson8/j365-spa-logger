@@ -28,12 +28,22 @@ function fcRecoveryBetween(events,a,b){
 function recoveryDecayFit(events,latest,following,now,model){
  const fill=effectiveModelFill(latest,events),episode=waterRecovery(events,now,fill),at=modelTime(latest),hour=3600000;
  if(episode?.appearance!=='cloudy'||episode.awaitingFc||at<episode.since||
-    !(latest.fc_ppm>0)||isStripParameter(latest,'fc_ppm')||latest.condition_conflicts?.length||
+    isStripParameter(latest,'fc_ppm')||latest.condition_conflicts?.length||
     tabletOverlap(events,at,now,fill).length)return null;
  const bleach=e=>e.type==='chemical_addition'&&!isTabletRecord(e)&&!isDichlor(e)&&!e.historical&&
   modelTime(e)!=null&&effectiveModelFill(e,events)===fill&&bleachDosePpm(e,events)?.ppm>0;
- if(following.some(e=>!isFcBalancingAddition(e)&&!bleach(e)))return null;
- const from=Math.max(episode.since,at-48*hour);
+ const knownSoak=e=>e.type==='soak'&&!e.historical&&modelTime(e)!=null&&effectiveModelFill(e,events)===fill&&
+  e.bathers>0&&e.duration_minutes>0&&typeof e.showered==='boolean';
+ if(latest.fc_ppm===0&&!following.some(bleach))return null;
+ if(following.some(e=>!isFcBalancingAddition(e)&&!bleach(e)&&!knownSoak(e)))return null;
+ // Do not revive stale evidence after a dilution or a change of sanitizer.
+ let from=Math.max(episode.since,at-48*hour);
+ for(const e of events){
+  const t=modelTime(e);
+  if(t==null||t<from||timelineOrder(e,latest)>=0||effectiveModelFill(e,events)!==fill)continue;
+  if(e.type==='water_change'||e.type==='water_top_off'||e.type==='chemical_addition'&&!isFcBalancingAddition(e)&&!bleach(e))
+   from=t;
+ }
  const samples=events.filter(e=>e.type==='chemistry'&&Number.isFinite(e.fc_ppm)&&modelTime(e)>=from&&
   modelTime(e)<=at&&effectiveModelFill(e,events)===fill).sort(timelineOrder);
  const pairs=[];
@@ -48,16 +58,101 @@ function recoveryDecayFit(events,latest,following,now,model){
   const doses=activity.filter(e=>!isFcBalancingAddition(e));
   if(doses.some(e=>!bleach(e)))continue;
   const row=supplementalDecay(events,a,b,doses,activity);
-  if(row)pairs.push({from:a.id,to:b.id,k:row.k,weight:row.weight*2**(-(at-end)/(24*hour))});
+  if(row)pairs.push({from:a.id,to:b.id,k:row.k,mid:(start+end)/2,end,weight:row.weight});
  }
  if(!pairs.length)return null;
+ const last=pairs.at(-1).end;
+ for(const pair of pairs)pair.weight*=2**(-(last-pair.end)/(24*hour));
  // Half an idle interval of shrinkage. Never infer slower loss from cloudiness
  // or extrapolate an extreme single observation without a cap.
  const rate=(.5*model.k+pairs.reduce((s,r)=>s+r.weight*r.k,0))/(.5+pairs.reduce((s,r)=>s+r.weight,0));
- return rate>model.k?{count:pairs.length,pairs,k:Math.min(4*model.k,rate),normalK:model.k}:null;
+ if(!(rate>model.k))return null;
+ const taper=recoveryTaper(pairs,model.k,events,fill);
+ // A quick retest updates the concentration, not the age of the demand.
+ // Credit only time between non-depleted tests since the last fitted pair.
+ let active=0,previous=last,available=true;
+ for(const sample of samples){
+  const t=modelTime(sample);
+  if(t<=last)continue;
+  const positive=sample.fc_ppm>=FC_EXTRA.minResidual;
+  if(available&&positive)active+=(t-previous)/hour;
+  previous=t;available=positive;
+ }
+ const k=model.k+(Math.min(4*model.k,rate)-model.k)*Math.exp(-taper.lambda*active);
+ return {count:pairs.length,pairs,k,normalK:model.k,...taper};
 }
-function withRecoveryDecay(model,fit){
- return fit&&model.k>0?{...model,k:Math.max(model.k,fit.k),maxK:Math.max(model.maxK,fit.k),recoveryFit:fit}:model;
+// Provisional excess-demand half-life (not FC half-life). Shrink the log
+// slope of consecutive excess rates toward 24 h; constrain to 6–96 h.
+function recoveryTaper(pairs,normal,events,fill){
+ const prior=Math.LN2/24,slow=Math.LN2/96,fast=Math.LN2/6;
+ let total=prior,weight=1,comparisons=0;
+ for(let i=1;i<pairs.length;i++){
+  const a=pairs[i-1],b=pairs[i],h=(b.mid-a.mid)/3600000;
+  if(!(a.k>normal&&b.k>normal&&h>0)||a.to!==b.from&&events.some(e=>{
+   const t=modelTime(e);
+   return t>a.mid&&t<b.mid&&effectiveModelFill(e,events)===fill&&
+    (e.type==='soak'||e.type==='water_top_off'||e.type==='water_change'||isExposure(e)||
+     e.type==='chemistry'&&(e.fc_ppm<FC_EXTRA.minResidual||isStripParameter(e,'fc_ppm')));
+  }))continue;
+  const slope=Math.log((a.k-normal)/(b.k-normal))/h,w=Math.min(a.weight,b.weight);
+  total+=w*Math.max(slow,Math.min(fast,slope));weight+=w;comparisons++;
+ }
+ return {lambda:total/weight,comparisons};
+}
+// Integrate k0 + excess * exp(-lambda * hours) from a fixed event anchor.
+// Below the existing residual floor, hold the remaining demand until a dose.
+// Delayed bather loss uses the ordinary kernel in short, mean-rate steps.
+function recoverySegment(p,anchor,to){
+ const fit=p.model.recoveryFit,base=fit.normalK,lambda=fit.lambda;
+ let excess=anchor.excessK,v=anchor.v,t=anchor.t;
+ const delayed=p.delayed?.ready&&p.delayedSoaks.length;
+ while(t<to&&v>0){
+  const h=Math.min((to-t)/3600000,delayed ? .25 : Infinity);
+  const integral=hours=>-excess*Math.expm1(-lambda*hours)/lambda;
+  const end=Math.min(to,t+h*3600000);
+  const value=(dt,active)=>{
+   const loss=base*dt+integral(active)+excess*Math.exp(-lambda*active)*(dt-active);
+   return Math.max(0,v*Math.exp(-loss)-(delayed?delayedProjectionLoss(p,t,t+dt*3600000,loss/dt):0));
+  };
+  let active=v>FC_EXTRA.minResidual?h:0;
+  if(active&&value(h,h)<FC_EXTRA.minResidual){
+   let lo=0,hi=h;
+   for(let i=0;i<36;i++){
+    const mid=(lo+hi)/2;
+    if(value(mid,mid)>FC_EXTRA.minResidual)lo=mid;else hi=mid;
+   }
+   active=hi;
+  }
+  v=value(h,active);excess*=Math.exp(-lambda*active);t=end;
+ }
+ return {v,excess};
+}
+function applyRecoveryCurve(p,fit,now,minimum){
+ // Preserve ordinary bleach calibration and delayed-demand coefficients.
+ // Replay the original jumps, not the constant-rate residuals between them.
+ const points=p.points,base=fit.normalK;
+ p.model={...p.model,recoveryFit:fit};
+ points[0].excessK=fit.k-base;points[0].k=fit.k;
+ for(let i=1;i<points.length;i++){
+  const point=points[i],state=recoverySegment(p,points[i-1],point.t);
+  point.excessK=state.excess;point.k=base+state.excess;
+  point.v=Math.max(0,state.v+point.jump_delta);
+ }
+ const last=points.at(-1),current=recoverySegment(p,last,now);
+ p.current=current.v;p.value=last.v;p.model.k=base+current.excess;
+ p.model.maxK=Math.max(p.model.maxK,fit.k);
+ p.range=null;p.cross=now;
+ if(minimum>0&&p.current>minimum){
+  // Ordinary decay alone bounds time to crossing from above.
+  let lo=now,hi=now+3600000*Math.log(p.current/minimum)/base+1;
+  for(let i=0;i<45;i++){
+   const mid=(lo+hi)/2;
+   if(recoverySegment(p,last,mid).v>minimum)lo=mid;else hi=mid;
+  }
+  p.cross=hi;
+ }
+ p.status='Water recovery: excess FC loss tapers toward normal. Test FC to confirm.';
+ return p;
 }
 function recoveryEvidence(r){
  return 'Water recovery · '+r.fit.count+' recent FC interval'+(r.fit.count===1?'':'s');

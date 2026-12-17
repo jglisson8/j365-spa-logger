@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.104.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.105.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -704,7 +704,7 @@ function delayedSoakModel(events,model){
  return {...pooled,pairs,excluded,cohorts,status:pooled.ready?'Provisional learned delayed demand; showering cohorts update automatically':'Collecting early and later post-soak samples across at least three soaks'};
 }
 function delayedProjectionLoss(projection,from,to,k){if(!projection.delayed?.ready||to<=from)return 0;return projection.delayedSoaks.reduce((sum,s)=>{const begin=Math.max(from,s.end);if(to<=begin)return sum;const fit=selectDelayedFit(projection.delayed,s.showered),remaining=fit.rate*s.load*Math.exp(-(begin-s.end)/3600000/fit.tau);return sum+delayedDemandLoss(remaining,fit.tau,k,(to-begin)/3600000)},0)}
-function fcChartValue(projection,anchor,t){return Math.max(0,anchor.v*Math.exp(-(anchor.k??projection.model.k)*(t-anchor.t)/3600000)-delayedProjectionLoss(projection,anchor.t,t,anchor.k??projection.model.k))}
+function fcChartValue(projection,anchor,t){if(projection.model?.recoveryFit&&anchor.excessK!=null)return recoverySegment(projection,anchor,t).v;return Math.max(0,anchor.v*Math.exp(-(anchor.k??projection.model.k)*(t-anchor.t)/3600000)-delayedProjectionLoss(projection,anchor.t,t,anchor.k??projection.model.k))}
 const FC_UNCERTAINTY={coverage_goal:.95,measurement_ppm:.2,dose_fraction:.1,soak_fraction:.5,sparse_rate_log_sd:.3,max_days:14};
 function fcQuantile(values,q){const a=[...values].sort((x,y)=>x-y);return a[Math.min(a.length-1,Math.max(0,Math.ceil(q*a.length)-1))]}
 function learnedFcSpread(rows,prior,floor){const clean=rows.filter(r=>Number.isFinite(r.ratio)&&r.ratio>=0&&r.ratio<=3),n=clean.length;if(!n)return {sd:prior,count:0,learned:false};const variance=clean.reduce((s,r)=>s+(r.ratio-1)**2,0)/n,noise=clean.reduce((s,r)=>s+(r.noise_variance??0),0)/n,weight=n/(n+10);return {sd:Math.min(1,Math.max(floor,Math.sqrt((1-weight)*prior**2+weight*Math.max(floor**2,variance-noise)))),count:n,learned:true}}
@@ -867,14 +867,14 @@ function fcProjectionCore(events,now=Date.now(),{useRecovery=true}={}){
   }
  }
  if(!(model.k>0))return fcWithoutDecay(latest,following,events);
- const calibration=bleachCalibration(events.filter(e=>(isCondition(e)||effectiveModelFill(e,events)===effectiveModelFill(latest,events))&&chartTime(e)<=now),model);let value=latest.fc_ppm,t=start,doseBased=false,count=0,phAdjusted=false,soakBased=false;const soakFit=soakCoefficients(events.filter(x=>modelTime(x)==null||modelTime(x)<=now),model);const recoveryFit=useRecovery?recoveryDecayFit(events,latest,following,now,model):null;model=withRecoveryDecay(model,recoveryFit);const points=[{t,v:value,k:zeroSeed?0:model.k,minK:zeroSeed?0:model.minK,maxK:zeroSeed?0:model.maxK,kind:'measured',event_id:latest.id}];for(const e of following){const at=modelTime(e),dose=e.type==='chemical_addition'&&bleachDosePpm(e,events);if(isCondition(e)){
+ const calibration=bleachCalibration(events.filter(e=>(isCondition(e)||effectiveModelFill(e,events)===effectiveModelFill(latest,events))&&chartTime(e)<=now),model);let value=latest.fc_ppm,t=start,doseBased=false,count=0,phAdjusted=false,soakBased=false;const soakFit=soakCoefficients(events.filter(x=>modelTime(x)==null||modelTime(x)<=now),model);const recoveryFit=useRecovery?recoveryDecayFit(events,latest,following,now,model):null;const points=[{t,v:value,k:zeroSeed?0:model.k,minK:zeroSeed?0:model.minK,maxK:zeroSeed?0:model.maxK,kind:'measured',event_id:latest.id}];for(const e of following){const at=modelTime(e),dose=e.type==='chemical_addition'&&bleachDosePpm(e,events);if(isCondition(e)){
  if(at<t||zeroSeed&&t===start)continue;
  value*=Math.exp(-model.k*(at-t)/3600000);t=at;
  const next=fcDecayForFill(events,e,now,'after',usePrior||zeroStart);
  if(next.k>0)model=next;
  pushFcAnchor(points,t,value,model.k,{minK:model.minK,maxK:model.maxK});continue;
-}if((e.type==='water_top_off'||isPartialWaterChange(e))&&at!=null&&effectiveModelFill(e,events)===fill){const partial=isPartialWaterChange(e);value*=Math.exp(-model.k*(at-t)/3600000);const mixed=partial?partialWaterValue(value,e,events,'fc_ppm'):topOffValue(value,e,events,'fc_ppm',start);if(mixed==null)return fcInterrupted(events,e,latest,points,model,historicalPrior,'A valid replacement volume and mixing context are needed. Update the water entry or log FC.');value=mixed;t=at;const post=fcDecayForFill(events,e,now,'after',usePrior||zeroStart);if(post.k>0){model=post;historicalPrior??=model.prior;}pushFcAnchor(points,t,value,model.k,{jump_kind:'water',event_id:e.id,minK:model.minK,maxK:model.maxK});continue;}if(isExposure(e)&&at!=null){if(e.exposure.active)return fcInterrupted(events,e,latest,points,model,historicalPrior,'Aeration in progress; test after mixing for an FC estimate.');if(!(model.k>0))return {status:'Independent decay data needed for exposure estimate.'};const finish=Math.min(now,at+e.exposure.duration_minutes*60000);if(following.some(x=>!isCondition(x)&&x.id!==e.id&&modelTime(x)>at&&modelTime(x)<finish))return fcInterrupted(events,e,latest,points,model,historicalPrior,'Overlapping exposure and activity need a fresh FC test.');const fits=exposureFcFit(events,model),specific=fits[e.exposure.kind==='cover'?(e.exposure.sunlight?'sun':'shade'):'jets'],fit=specific.ready?specific:fits[e.exposure.kind];value=Math.max(0,value*Math.exp(-model.k*(finish-t)/3600000)-fit.rate*Math.max(0,finish-Math.max(t,at))/3600000);t=finish;pushFcAnchor(points,t,value,model.k,{jump_kind:'exposure',event_id:e.id});phAdjusted=true;continue}if(e.type==='soak'&&(at==null||!(e.bathers>0)||!(e.duration_minutes>0)||typeof e.showered!=='boolean'))return fcIncompleteSoak(events,e,latest,points,model,historicalPrior);if(e.type==='soak'&&!e.historical&&at!=null&&effectiveModelFill(e,events)===fill&&e.bathers>0&&e.duration_minutes>0&&typeof e.showered==='boolean'){if(!(model.k>0))return {status:'Insufficient decay data for a soak estimate.'};value*=Math.exp(-model.k*(at-t)/3600000);value=Math.max(0,value-e.bathers*(e.duration_minutes*soakFit.rate+(e.showered?0:soakFit.entry)));t=at;soakBased=true;pushFcAnchor(points,t,value,model.k,{jump_kind:'soak',event_id:e.id,showered:e.showered});continue;}if(!e.historical&&at!=null&&e.type==='chemical_addition'&&effectiveModelFill(e,events)===fill&&isFcBalancingAddition(e)){phAdjusted=true;continue;}if(e.historical||at==null||e.type!=='chemical_addition'||!dose||effectiveModelFill(e,events)!==fill)return fcInterrupted(events,e,latest,points,model,historicalPrior,at==null?'Activity time is unknown. Correct its time or log a fresh FC test.':(e.type==='chemical_addition'?'This addition invalidates the FC estimate: its effect or dose conversion is unsupported. Check the entry or log FC.':'This activity invalidates the FC estimate. Check the entry or log a fresh FC test.'));if(at>t&&!(model.k>0))return {status:'Insufficient decay data to carry the earlier reading to the dose time.'};if(at>t&&!zeroSeed)value*=Math.exp(-model.k*(at-t)/3600000);const pairs=calibration.get(dose.group)||[],factor=pairs.length>=3?median(pairs.map(p=>p.ratio)):1;value+=dose.ppm*factor;t=at;model=zeroSeed?.id===e.id?zeroSeed.model:fcDecayForFill(events,e,now,'after',usePrior||zeroStart);model=withRecoveryDecay(model,recoveryFit);zeroSeed=null;historicalPrior??=model.prior;doseBased=true;count=pairs.length;pushFcAnchor(points,t,value,model.k,{kind:pairs.length>=3?'calibrated_dose_estimate':'theoretical_dose',delta_ppm:dose.ppm,cya_delta_ppm:dichlorCyaPpm(e,fillVolume(events,e.timestamp)),minK:model.minK,maxK:model.maxK,jump_kind:'dose',event_id:e.id,dose_group:dose.group});if(!(model.k>0))return fcWithoutDecay(latest,following,events,points)}
- if(!(model.k>0))return {status:(doseBased?'Post-dose (unverified) ≈':'Last measured FC ')+value.toFixed(2)+' ppm at '+new Date(t).toLocaleString(undefined,{timeZone:SpaTime.zone})+'. Insufficient decay data for a current or future estimate.',points,doseBased};const horizon=start+model.maxHours*3600000;const current=value*Math.exp(-model.k*(now-t)/3600000),minimum=num($('fcMinimum').value),cross=minimum>0&&value>minimum?t+Math.log(value/minimum)/model.k*3600000:t,range=minimum>0&&value>minimum?[t+Math.log(value/minimum)/model.maxK*3600000,t+Math.log(value/minimum)/model.minK*3600000]:[t,t];const result=addDelayedForecast({forecast_kind:now>horizon?'extrapolated':'calculated',status:(doseBased?'Dose-based (unverified)':'Measured-start decay scenario')+': ≈'+current.toFixed(2)+' ppm now. '+(current<=minimum?'Below minimum (≈): test due now.':cross<=horizon?'Minimum crossing ≈'+new Date(cross).toLocaleString(undefined,{timeZone:SpaTime.zone})+'. Rate-range crossing '+range.map(x=>new Date(x).toLocaleString(undefined,{timeZone:SpaTime.zone})).join(' to ')+'.':'Extrapolated minimum crossing ≈'+new Date(cross).toLocaleString(undefined,{timeZone:SpaTime.zone})+' (low confidence).')+' Calibration: '+count+'/3 clean pairs for the latest product. Assumes no further use/dosing; range is not a confidence interval. Test before use.'+(soakBased?' Soak demand (duration '+(soakFit.learned?'learning':'starting assumption')+'; entry '+(soakFit.entry_learned?'learning':'starting assumption')+'): '+soakFit.rate.toFixed(3)+' ppm/bather-minute + '+soakFit.entry.toFixed(2)+' ppm/unshowered bather; '+soakFit.pairs+' eligible calibration intervals. Demand approximated at logged soak time, not necessarily instantaneous.':'')+(phAdjusted?' Balancing adjustment logged: unchanged decay rate is provisional; verify with a new FC test.':''),points,doseBased,soakBased,soakFit,current,t,value,horizon,model,cross,range},events,latest,now);if(historicalPrior){result.historical_prior=historicalPrior;result.status='FC decay uses comparable logged intervals.';}return result
+}if((e.type==='water_top_off'||isPartialWaterChange(e))&&at!=null&&effectiveModelFill(e,events)===fill){const partial=isPartialWaterChange(e);value*=Math.exp(-model.k*(at-t)/3600000);const mixed=partial?partialWaterValue(value,e,events,'fc_ppm'):topOffValue(value,e,events,'fc_ppm',start);if(mixed==null)return fcInterrupted(events,e,latest,points,model,historicalPrior,'A valid replacement volume and mixing context are needed. Update the water entry or log FC.');value=mixed;t=at;const post=fcDecayForFill(events,e,now,'after',usePrior||zeroStart);if(post.k>0){model=post;historicalPrior??=model.prior;}pushFcAnchor(points,t,value,model.k,{jump_kind:'water',event_id:e.id,minK:model.minK,maxK:model.maxK});continue;}if(isExposure(e)&&at!=null){if(e.exposure.active)return fcInterrupted(events,e,latest,points,model,historicalPrior,'Aeration in progress; test after mixing for an FC estimate.');if(!(model.k>0))return {status:'Independent decay data needed for exposure estimate.'};const finish=Math.min(now,at+e.exposure.duration_minutes*60000);if(following.some(x=>!isCondition(x)&&x.id!==e.id&&modelTime(x)>at&&modelTime(x)<finish))return fcInterrupted(events,e,latest,points,model,historicalPrior,'Overlapping exposure and activity need a fresh FC test.');const fits=exposureFcFit(events,model),specific=fits[e.exposure.kind==='cover'?(e.exposure.sunlight?'sun':'shade'):'jets'],fit=specific.ready?specific:fits[e.exposure.kind];value=Math.max(0,value*Math.exp(-model.k*(finish-t)/3600000)-fit.rate*Math.max(0,finish-Math.max(t,at))/3600000);t=finish;pushFcAnchor(points,t,value,model.k,{jump_kind:'exposure',event_id:e.id});phAdjusted=true;continue}if(e.type==='soak'&&(at==null||!(e.bathers>0)||!(e.duration_minutes>0)||typeof e.showered!=='boolean'))return fcIncompleteSoak(events,e,latest,points,model,historicalPrior);if(e.type==='soak'&&!e.historical&&at!=null&&effectiveModelFill(e,events)===fill&&e.bathers>0&&e.duration_minutes>0&&typeof e.showered==='boolean'){if(!(model.k>0))return {status:'Insufficient decay data for a soak estimate.'};value*=Math.exp(-model.k*(at-t)/3600000);value=Math.max(0,value-e.bathers*(e.duration_minutes*soakFit.rate+(e.showered?0:soakFit.entry)));t=at;soakBased=true;pushFcAnchor(points,t,value,model.k,{jump_kind:'soak',event_id:e.id,showered:e.showered});continue;}if(!e.historical&&at!=null&&e.type==='chemical_addition'&&effectiveModelFill(e,events)===fill&&isFcBalancingAddition(e)){phAdjusted=true;continue;}if(e.historical||at==null||e.type!=='chemical_addition'||!dose||effectiveModelFill(e,events)!==fill)return fcInterrupted(events,e,latest,points,model,historicalPrior,at==null?'Activity time is unknown. Correct its time or log a fresh FC test.':(e.type==='chemical_addition'?'This addition invalidates the FC estimate: its effect or dose conversion is unsupported. Check the entry or log FC.':'This activity invalidates the FC estimate. Check the entry or log a fresh FC test.'));if(at>t&&!(model.k>0))return {status:'Insufficient decay data to carry the earlier reading to the dose time.'};if(at>t&&!zeroSeed)value*=Math.exp(-model.k*(at-t)/3600000);const pairs=calibration.get(dose.group)||[],factor=pairs.length>=3?median(pairs.map(p=>p.ratio)):1;value+=dose.ppm*factor;t=at;model=zeroSeed?.id===e.id?zeroSeed.model:fcDecayForFill(events,e,now,'after',usePrior||zeroStart);zeroSeed=null;historicalPrior??=model.prior;doseBased=true;count=pairs.length;pushFcAnchor(points,t,value,model.k,{kind:pairs.length>=3?'calibrated_dose_estimate':'theoretical_dose',delta_ppm:dose.ppm,cya_delta_ppm:dichlorCyaPpm(e,fillVolume(events,e.timestamp)),minK:model.minK,maxK:model.maxK,jump_kind:'dose',event_id:e.id,dose_group:dose.group});if(!(model.k>0))return fcWithoutDecay(latest,following,events,points)}
+ if(!(model.k>0))return {status:(doseBased?'Post-dose (unverified) ≈':'Last measured FC ')+value.toFixed(2)+' ppm at '+new Date(t).toLocaleString(undefined,{timeZone:SpaTime.zone})+'. Insufficient decay data for a current or future estimate.',points,doseBased};const horizon=start+model.maxHours*3600000;const current=value*Math.exp(-model.k*(now-t)/3600000),minimum=num($('fcMinimum').value),cross=minimum>0&&value>minimum?t+Math.log(value/minimum)/model.k*3600000:t,range=minimum>0&&value>minimum?[t+Math.log(value/minimum)/model.maxK*3600000,t+Math.log(value/minimum)/model.minK*3600000]:[t,t];const result=addDelayedForecast({forecast_kind:now>horizon?'extrapolated':'calculated',status:(doseBased?'Dose-based (unverified)':'Measured-start decay scenario')+': ≈'+current.toFixed(2)+' ppm now. '+(current<=minimum?'Below minimum (≈): test due now.':cross<=horizon?'Minimum crossing ≈'+new Date(cross).toLocaleString(undefined,{timeZone:SpaTime.zone})+'. Rate-range crossing '+range.map(x=>new Date(x).toLocaleString(undefined,{timeZone:SpaTime.zone})).join(' to ')+'.':'Extrapolated minimum crossing ≈'+new Date(cross).toLocaleString(undefined,{timeZone:SpaTime.zone})+' (low confidence).')+' Calibration: '+count+'/3 clean pairs for the latest product. Assumes no further use/dosing; range is not a confidence interval. Test before use.'+(soakBased?' Soak demand (duration '+(soakFit.learned?'learning':'starting assumption')+'; entry '+(soakFit.entry_learned?'learning':'starting assumption')+'): '+soakFit.rate.toFixed(3)+' ppm/bather-minute + '+soakFit.entry.toFixed(2)+' ppm/unshowered bather; '+soakFit.pairs+' eligible calibration intervals. Demand approximated at logged soak time, not necessarily instantaneous.':'')+(phAdjusted?' Balancing adjustment logged: unchanged decay rate is provisional; verify with a new FC test.':''),points,doseBased,soakBased,soakFit,current,t,value,horizon,model,cross,range},events,latest,now);if(historicalPrior){result.historical_prior=historicalPrior;result.status='FC decay uses comparable logged intervals.';}return recoveryFit?applyRecoveryCurve(result,recoveryFit,now,minimum):result
 }
 // Forward-only balance estimates; measurements always reset the baseline.
 function isBakingSoda(e){return /^(?:(?:arm\s*(?:&|and)\s*hammer)\s+(?:pure\s+)?)?(?:baking soda|sodium bicarbonate)$/i.test(chemicalName(e).trim())}
@@ -1296,7 +1296,7 @@ function forecastSummary(projection){
  if(projection?.interruption)return projection.interruption.message;
  if(projection?.tablet_context)return (projection.blocked||!Number.isFinite(projection.current)?projection.status+' ':'')+tabletTrendDetails(projection,projection.key??'fc_ppm');
  if(projection?.forecast_stop!=null||projection?.soak_scenarios)return projection.status;
- if(projection?.recovery?.fit)return recoveryEvidence(projection.recovery)+' · Faster loss assumed. Test FC to confirm.';
+ if(projection?.recovery?.fit)return recoveryEvidence(projection.recovery)+' · Excess loss tapers while FC is available. Test FC to confirm.';
  if(projection?.historical_prior){const q=projection.historical_prior,evidence=q.kind==='fc'?q.historical_pairs+' earlier idle interval(s)'+(q.supplemental_pairs?' + '+q.supplemental_pairs+' reduced-weight interval(s)':'')+'; CYA bands '+(q.bands.join(', ')||'unknown')+'; current band '+(q.current_band??(q.estimated_band!=null?'≈'+q.estimated_band+'–'+(q.estimated_band+5)+' ppm (reduced weight)':'unknown')):q.historical_pairs+' numeric and '+q.historical_bounds+' bounded earlier interval(s)';return (Number.isFinite(projection.current)?'Forecast anchored to this fill’s readings.':'No current estimate. '+projection.status)+' '+evidence+' · '+q.local_pairs+' current-fill interval(s). The shaded forecast range reflects rate sensitivity, not a confidence interval or dosing advice.';}
  if(projection?.kind==='balance'&&projection.partialAcid?.scenario&&projection.current!=null)return 'Conditional pH scenario ≈'+projection.current.toFixed(2)+' · '+projection.status+' · Starting sample was bounded; this is not an exact endpoint, measured value or confidence interval. Test to confirm.';
  if(projection?.kind==='balance')return (projection.current==null?'Estimate paused':((projection.workingBound?'Scenario · ':'')+(projection.key==='ph'?'pH':'TA')+' now: ≈'+projection.current.toFixed(projection.key==='ph'?2:1)+(projection.key==='ph'?'':' ppm')))+' · '+(Date.now()>projection.supported_until?'Older-sample extrapolation · ':'')+projection.status+(projection.assumptions?.length?' · '+projection.assumptions.join('; '):'')+'. Test to confirm.';
@@ -2057,12 +2057,22 @@ function fcRecoveryBetween(events,a,b){
 function recoveryDecayFit(events,latest,following,now,model){
  const fill=effectiveModelFill(latest,events),episode=waterRecovery(events,now,fill),at=modelTime(latest),hour=3600000;
  if(episode?.appearance!=='cloudy'||episode.awaitingFc||at<episode.since||
-    !(latest.fc_ppm>0)||isStripParameter(latest,'fc_ppm')||latest.condition_conflicts?.length||
+    isStripParameter(latest,'fc_ppm')||latest.condition_conflicts?.length||
     tabletOverlap(events,at,now,fill).length)return null;
  const bleach=e=>e.type==='chemical_addition'&&!isTabletRecord(e)&&!isDichlor(e)&&!e.historical&&
   modelTime(e)!=null&&effectiveModelFill(e,events)===fill&&bleachDosePpm(e,events)?.ppm>0;
- if(following.some(e=>!isFcBalancingAddition(e)&&!bleach(e)))return null;
- const from=Math.max(episode.since,at-48*hour);
+ const knownSoak=e=>e.type==='soak'&&!e.historical&&modelTime(e)!=null&&effectiveModelFill(e,events)===fill&&
+  e.bathers>0&&e.duration_minutes>0&&typeof e.showered==='boolean';
+ if(latest.fc_ppm===0&&!following.some(bleach))return null;
+ if(following.some(e=>!isFcBalancingAddition(e)&&!bleach(e)&&!knownSoak(e)))return null;
+ // Do not revive stale evidence after a dilution or a change of sanitizer.
+ let from=Math.max(episode.since,at-48*hour);
+ for(const e of events){
+  const t=modelTime(e);
+  if(t==null||t<from||timelineOrder(e,latest)>=0||effectiveModelFill(e,events)!==fill)continue;
+  if(e.type==='water_change'||e.type==='water_top_off'||e.type==='chemical_addition'&&!isFcBalancingAddition(e)&&!bleach(e))
+   from=t;
+ }
  const samples=events.filter(e=>e.type==='chemistry'&&Number.isFinite(e.fc_ppm)&&modelTime(e)>=from&&
   modelTime(e)<=at&&effectiveModelFill(e,events)===fill).sort(timelineOrder);
  const pairs=[];
@@ -2077,16 +2087,101 @@ function recoveryDecayFit(events,latest,following,now,model){
   const doses=activity.filter(e=>!isFcBalancingAddition(e));
   if(doses.some(e=>!bleach(e)))continue;
   const row=supplementalDecay(events,a,b,doses,activity);
-  if(row)pairs.push({from:a.id,to:b.id,k:row.k,weight:row.weight*2**(-(at-end)/(24*hour))});
+  if(row)pairs.push({from:a.id,to:b.id,k:row.k,mid:(start+end)/2,end,weight:row.weight});
  }
  if(!pairs.length)return null;
+ const last=pairs.at(-1).end;
+ for(const pair of pairs)pair.weight*=2**(-(last-pair.end)/(24*hour));
  // Half an idle interval of shrinkage. Never infer slower loss from cloudiness
  // or extrapolate an extreme single observation without a cap.
  const rate=(.5*model.k+pairs.reduce((s,r)=>s+r.weight*r.k,0))/(.5+pairs.reduce((s,r)=>s+r.weight,0));
- return rate>model.k?{count:pairs.length,pairs,k:Math.min(4*model.k,rate),normalK:model.k}:null;
+ if(!(rate>model.k))return null;
+ const taper=recoveryTaper(pairs,model.k,events,fill);
+ // A quick retest updates the concentration, not the age of the demand.
+ // Credit only time between non-depleted tests since the last fitted pair.
+ let active=0,previous=last,available=true;
+ for(const sample of samples){
+  const t=modelTime(sample);
+  if(t<=last)continue;
+  const positive=sample.fc_ppm>=FC_EXTRA.minResidual;
+  if(available&&positive)active+=(t-previous)/hour;
+  previous=t;available=positive;
+ }
+ const k=model.k+(Math.min(4*model.k,rate)-model.k)*Math.exp(-taper.lambda*active);
+ return {count:pairs.length,pairs,k,normalK:model.k,...taper};
 }
-function withRecoveryDecay(model,fit){
- return fit&&model.k>0?{...model,k:Math.max(model.k,fit.k),maxK:Math.max(model.maxK,fit.k),recoveryFit:fit}:model;
+// Provisional excess-demand half-life (not FC half-life). Shrink the log
+// slope of consecutive excess rates toward 24 h; constrain to 6–96 h.
+function recoveryTaper(pairs,normal,events,fill){
+ const prior=Math.LN2/24,slow=Math.LN2/96,fast=Math.LN2/6;
+ let total=prior,weight=1,comparisons=0;
+ for(let i=1;i<pairs.length;i++){
+  const a=pairs[i-1],b=pairs[i],h=(b.mid-a.mid)/3600000;
+  if(!(a.k>normal&&b.k>normal&&h>0)||a.to!==b.from&&events.some(e=>{
+   const t=modelTime(e);
+   return t>a.mid&&t<b.mid&&effectiveModelFill(e,events)===fill&&
+    (e.type==='soak'||e.type==='water_top_off'||e.type==='water_change'||isExposure(e)||
+     e.type==='chemistry'&&(e.fc_ppm<FC_EXTRA.minResidual||isStripParameter(e,'fc_ppm')));
+  }))continue;
+  const slope=Math.log((a.k-normal)/(b.k-normal))/h,w=Math.min(a.weight,b.weight);
+  total+=w*Math.max(slow,Math.min(fast,slope));weight+=w;comparisons++;
+ }
+ return {lambda:total/weight,comparisons};
+}
+// Integrate k0 + excess * exp(-lambda * hours) from a fixed event anchor.
+// Below the existing residual floor, hold the remaining demand until a dose.
+// Delayed bather loss uses the ordinary kernel in short, mean-rate steps.
+function recoverySegment(p,anchor,to){
+ const fit=p.model.recoveryFit,base=fit.normalK,lambda=fit.lambda;
+ let excess=anchor.excessK,v=anchor.v,t=anchor.t;
+ const delayed=p.delayed?.ready&&p.delayedSoaks.length;
+ while(t<to&&v>0){
+  const h=Math.min((to-t)/3600000,delayed ? .25 : Infinity);
+  const integral=hours=>-excess*Math.expm1(-lambda*hours)/lambda;
+  const end=Math.min(to,t+h*3600000);
+  const value=(dt,active)=>{
+   const loss=base*dt+integral(active)+excess*Math.exp(-lambda*active)*(dt-active);
+   return Math.max(0,v*Math.exp(-loss)-(delayed?delayedProjectionLoss(p,t,t+dt*3600000,loss/dt):0));
+  };
+  let active=v>FC_EXTRA.minResidual?h:0;
+  if(active&&value(h,h)<FC_EXTRA.minResidual){
+   let lo=0,hi=h;
+   for(let i=0;i<36;i++){
+    const mid=(lo+hi)/2;
+    if(value(mid,mid)>FC_EXTRA.minResidual)lo=mid;else hi=mid;
+   }
+   active=hi;
+  }
+  v=value(h,active);excess*=Math.exp(-lambda*active);t=end;
+ }
+ return {v,excess};
+}
+function applyRecoveryCurve(p,fit,now,minimum){
+ // Preserve ordinary bleach calibration and delayed-demand coefficients.
+ // Replay the original jumps, not the constant-rate residuals between them.
+ const points=p.points,base=fit.normalK;
+ p.model={...p.model,recoveryFit:fit};
+ points[0].excessK=fit.k-base;points[0].k=fit.k;
+ for(let i=1;i<points.length;i++){
+  const point=points[i],state=recoverySegment(p,points[i-1],point.t);
+  point.excessK=state.excess;point.k=base+state.excess;
+  point.v=Math.max(0,state.v+point.jump_delta);
+ }
+ const last=points.at(-1),current=recoverySegment(p,last,now);
+ p.current=current.v;p.value=last.v;p.model.k=base+current.excess;
+ p.model.maxK=Math.max(p.model.maxK,fit.k);
+ p.range=null;p.cross=now;
+ if(minimum>0&&p.current>minimum){
+  // Ordinary decay alone bounds time to crossing from above.
+  let lo=now,hi=now+3600000*Math.log(p.current/minimum)/base+1;
+  for(let i=0;i<45;i++){
+   const mid=(lo+hi)/2;
+   if(recoverySegment(p,last,mid).v>minimum)lo=mid;else hi=mid;
+  }
+  p.cross=hi;
+ }
+ p.status='Water recovery: excess FC loss tapers toward normal. Test FC to confirm.';
+ return p;
 }
 function recoveryEvidence(r){
  return 'Water recovery · '+r.fit.count+' recent FC interval'+(r.fit.count===1?'':'s');
@@ -2890,7 +2985,8 @@ function recoveryTrendLabel(p){
 function trendStatsHtml(meta,now){
  const s=trendStatistics(meta,now,chartBounds(meta.key));
  const recovery=meta.key==='fc_ppm'&&meta.start<=now&&now<=meta.end&&recoveryTrendLabel(meta.projection)
-  ?'<div class="trend-stats"><b>'+esc(recoveryEvidence(meta.projection.recovery))+'</b><small>Forecast only. Half-life is the time for FC to fall by half without further use or dosing. Normal uses the same model without the recovery adjustment.</small></div>':'';
+  ?'<div class="trend-stats"><b>'+esc(recoveryEvidence(meta.projection.recovery))+'</b><small>Half-life reflects the current loss rate. Excess demand tapers toward normal while FC is available. Its own half-life is '+
+   (meta.projection.recovery.fit.comparisons?'≈'+(Math.LN2/meta.projection.recovery.fit.lambda).toFixed(1)+' h from recent tests and the starting assumption':'assumed to be 24 h')+'. Retest to confirm.</small></div>':'';
  if(!s.count&&!s.covered)return recovery+'<div class="trend-stats">No timed numeric samples in this window.</div>';
  const digits=meta.key==='ph'?2:1,unit=meta.key==='ph'?'':' ppm';
  const fmt=n=>n==null?'—':n.toFixed(digits);
