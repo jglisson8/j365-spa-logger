@@ -104,7 +104,7 @@ function highChlorineTest(events,fill,cutoff){
 }
 function acidFitContext(events,e,ta){
  const t=modelTime(e),at=t==null?e.timestamp:new Date(t).toISOString();
- const cya=calculatedCya(events,at,'before'),borates=calculatedBorates(events,at,'before'),environment=environmentContext(events,at),temperature=environment.temperature_source==='logged'?environment.temperature_f:null;
+ const cya=calculatedCya(events,at,'before'),borates=calculatedBorates(events,at,'before'),environment=environmentContext(events,at),temperature=['logged','setpoint'].includes(environment.temperature_source)?environment.temperature_f:null;
  return {ta_ppm:ta,borates_ppm:borates.value,cya_ppm:cya.value,temperature_f:temperature??106,temperature_assumed:temperature==null,inventory_known:cya.value!=null&&borates.value!=null&&!cya.issues?.length&&!borates.issues?.length};
 }
 function acidContextWeight(a,b){
@@ -139,7 +139,7 @@ function acidDoseCalibration(events,at=localNow(),profile=null){
     e.type==='soak'?modelTime(e)<=modelTime(b)&&modelTime(e)+(e.duration_minutes??0)*60000>modelTime(a):
     modelTime(e)>=modelTime(a)&&modelTime(e)<=modelTime(b)&&!(e.type==='water_change'&&e.full&&timelineOrder(e,a)<0&&modelTime(e)===modelTime(a)))
   ));
-  if(disturbance(before,after))continue;
+  if(conditionTransition(events,before,after)||disturbance(before,after))continue;
   const ta=available.filter(e=>e.type==='chemistry'&&!e.historical&&Number.isFinite(e.ta_ppm)&&modelTime(e)!=null&&timelineOrder(e,before)<=0&&effectiveModelFill(e,events)===cohort).at(-1);
   if(!ta||start-modelTime(ta)>3600000||ta.id!==before.id&&disturbance(ta,before))continue;
   if([before,ta,after].some(sample=>highChlorineTest(available,cohort,modelTime(sample))))continue;

@@ -114,6 +114,7 @@ function renderWaterDashboard(panel,context,actions,projections){
   const last=[...panel.querySelectorAll(':scope > .action-card')].at(-1);
   (last||actions).after(outlook);
  }
+ renderBatherPanel(panel,events,chlorine,now);
  panel.insertAdjacentHTML('beforeend',dashboardRecent(events,now));
  const historyButton=panel.querySelector('#recentWaterActivity button');
  if(historyButton)historyButton.onclick=()=>setTab('history');

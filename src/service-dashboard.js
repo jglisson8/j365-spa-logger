@@ -26,6 +26,7 @@ function setupServiceDashboard(){
   settings.append($('configConflictPanel'));
   group('Water care',$('chartBoundsSettings'),$('productLibrary'),$('serviceSettings'));
   group('Spa & refill',$('sourceWaterSettings'),$('refillSettings'));
+  openConditionEditor=setupConditionEditor(settings);
   group('Forecasts',$('trendActivity').closest('details'),$('forecastPerformanceSummary'),beta);
   group('Access & data',$('guestManagement'),$('appConnectionSettings'),backup);
 

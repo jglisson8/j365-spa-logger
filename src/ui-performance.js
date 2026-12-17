@@ -23,6 +23,8 @@ function setupUiPerformance(){
  // Each read still returns an independent array: existing callers may sort it.
  // Event objects are shared only during this synchronous read-only operation.
  const originalRead=read;read=function(){const c=uiPerformanceContext;if(!c)return originalRead();const raw=localStorage.getItem(KEY)||'[]';if(c.raw!==raw){c.raw=raw;c.rows=originalRead();c.values.clear()}return c.rows.slice()};
+ withOperatingConditions=uiPerformanceMemo('conditionViews',withOperatingConditions);
+ conditionTimeline=uiPerformanceMemo('conditionTimeline',conditionTimeline);
  stripTrainingEvents=uiPerformanceMemo('stripTrainingEvents',stripTrainingEvents);
  calculatedCya=uiPerformanceMemo('calculatedCya',calculatedCya);
  tabletWindows=uiPerformanceMemo('tabletWindows',tabletWindows);
@@ -30,6 +32,7 @@ function setupUiPerformance(){
  buildParameterFramework=uiPerformanceMemo('buildParameterFramework',buildParameterFramework);
  learnBalanceEffects=uiPerformanceMemo('learnBalanceEffects',learnBalanceEffects);
  phGasFit=uiPerformanceMemo('phGasFit',phGasFit);
+ batherCalibration=uiPerformanceMemo('batherCalibration',batherCalibration);
  buildDecayModel=uiPerformanceMemo('buildDecayModel',buildDecayModel);
  acidDoseCalibration=uiPerformanceMemo('acidDoseCalibration',acidDoseCalibration);
  validForecastReviews=uiPerformanceMemo('validForecastReviews',validForecastReviews);

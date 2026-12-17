@@ -12,6 +12,12 @@ const GuestModelContext=(()=>{
  const seatFields=['aeration_seat_capacity','aerating_seats','air_on_minutes'];
  function event(e){
   const v=pick(e,['id','schema_version','app_version','type','timestamp','timestamp_instant','time_zone','utc_offset_minutes','date_precision','created_at','updated_at','fill_cycle_id','fc_ppm','cc_ppm','ph','ta_ppm','ch_ppm','cya_ppm','borates_ppm','temperature_f','acid_demand_drops','acid_demand_target_ph','bathers','duration_minutes','showered','jet_air_use',...seatFields,'aeration_session_id','product','product_id','product_revision','amount','unit','strength_percent','purity_percent','circulation_minutes','activity','filter_set','full','gallons','new_fill_cycle_id','starting_cya_ppm','starting_borates_ppm','cya_baseline_ppm','borates_baseline_ppm','water_source','softened','water_appearance','water_odor','cover_condition','cover_open_minutes','measurement_method','test_kit','test_before_dose_id','source_test_id','product_strength']);
+  if(e.type==='note'&&object(e.operating_condition)){
+   const {key,value}=e.operating_condition;
+   if((key==='uv_enabled'||key==='circulation_enabled')&&typeof value==='boolean'||
+      key==='temperature_f'&&Number.isFinite(value)&&value>=32&&value<=120||
+      key==='filtration'&&typeof value==='string'&&/^[A-Z0-9][A-Z0-9 ._-]{0,23}$/.test(value))v.operating_condition={key,value};
+  }
   if(object(e.product_profile))v.product_profile=profile(e.product_profile);
   if(object(e.ph_bounds))v.ph_bounds=bounds(e.ph_bounds);
   if(object(e.tablet_dispenser))v.tablet_dispenser=pick(e.tablet_dispenser,['schema_version','action','session_id','method','tablet_mass_g','available_chlorine_percent','purity_percent','dissolved_mass_g','bleach_ends_dispensing','confirmed_active_at']);

@@ -78,7 +78,7 @@ function historyDoseDetails(id,records=read()){
    const valid=Number.isFinite(review?.predicted)&&review.observed===next[key];
    lines.push('<small>Next test · '+esc(elapsed?historyElapsed(elapsed)+' later':'same time')+'</small>');
    if(valid){
-    const label=[review.review_origin==='timestamp_recalculated'?'Replayed forecast':'Forecast',
+    const label=[review.review_origin?.endsWith('_recalculated')?'Replayed forecast':'Forecast',
      review.prediction_basis?.conditional?'conditional':'',review.extrapolated?'extrapolated':''].filter(Boolean).join(' · ');
     lines.push('<div>'+label+' ≈'+fmt(review.predicted)+unit+'</div>');
    }

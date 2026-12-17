@@ -84,7 +84,7 @@ function historyLinks(records){
 
 function renderHistoryTimeline(){
  const records=read(),byId=new Map(records.map(e=>[e.id,e])),links=historyLinks(records);
- const followups=historyDoseFollowups(records);
+ const followups=historyDoseFollowups(records),conditions=conditionTimeline(activeEvents());
  let last='';
  for(const entry of $('history').querySelectorAll('.entry')){
   const raw=byId.get(entry.dataset.historyId),summary=entry.querySelector('summary');
@@ -110,7 +110,7 @@ function renderHistoryTimeline(){
   }
   summary.dataset.title=kind+' — '+(e.type==='chemical_addition'?text:original);
   summary.dataset.timestamp=summary.querySelector('time')?.textContent||raw.timestamp;
-  const meta=[kind,historyClock(raw),status].filter(Boolean).join(' · ');
+  const meta=[kind,historyClock(raw),status,conditions.length&&conditionView(conditions,raw).conflicts.length?"Setting differs":""].filter(Boolean).join(' · ');
   summary.innerHTML='<span class="activity-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg></span>'+
    '<span class="activity-body"><span class="activity-meta"><time datetime="'+esc(raw.timestamp)+'" hidden>'+esc(day)+'</time>'+esc(meta)+'</span>'+esc(text)+
    (link?'<span class="activity-link">'+esc(link)+'</span>':'')+

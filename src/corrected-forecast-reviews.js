@@ -52,14 +52,18 @@ function collectForecastReviews(events,key){
   for(const e of active.filter(e=>e.type==='chemistry'&&e.forecast_review).sort(timelineOrder)){
    const saved=e.forecast_review,p=saved.parameters?.[key],at=modelTime(e);
    const moved=typeof saved.scored_at==='string'&&(saved.scored_at!==e.timestamp||Object.values(saved.parameters??{}).some(v=>Number.isFinite(v?.prediction_basis?.as_of)&&v.prediction_basis.as_of!==at));
-   if(!moved){
-    if(p&&saved.scored_at===e.timestamp&&p.observed===e[key]&&saved.evidence_digest===forecastEvidenceDigest(active.filter(x=>timelineOrder(x,e)<0)))rows.push({event:e,...p,review_origin:'frozen'});
+   const prefix=active.filter(x=>timelineOrder(x,e)<0);
+   const changed=!moved&&saved.scored_at===e.timestamp&&(!p||p.observed===e[key])&&
+    (saved.observation_digest||prefix.some(isCondition))&&saved.evidence_digest!==forecastEvidenceDigest(prefix)&&
+    (saved.observation_digest??saved.evidence_digest)===forecastEvidenceDigest(prefix.filter(x=>!isCondition(x)));
+   if(!moved&&!changed){
+    if(p&&saved.scored_at===e.timestamp&&p.observed===e[key]&&saved.evidence_digest===forecastEvidenceDigest(prefix))rows.push({event:e,...p,review_origin:'frozen'});
     continue;
    }
    const replay=timestampCorrectedReview(e,active),parameter=replay?.parameters?.[key];
    if(!parameter||!Number.isFinite(parameter.anchor_time)||parameter.anchor_time>=at)continue;
    const available=[at,...[e.created_at,e.updated_at].map(t=>t?parseSpaTime(t):null)].filter(Number.isFinite);
-   rows.push({event:e,...parameter,review_origin:'timestamp_recalculated',original_scored_at:saved.scored_at,original_app_version:saved.app_version,recalculated_app_version:replay.app_version,recalculation_evidence_digest:replay.evidence_digest,recalculation_available_at:Math.max(...available)});
+   rows.push({event:e,...parameter,review_origin:moved?'timestamp_recalculated':'conditions_recalculated',original_scored_at:saved.scored_at,original_app_version:saved.app_version,recalculated_app_version:replay.app_version,recalculation_evidence_digest:replay.evidence_digest,recalculation_available_at:Math.max(...available)});
   }
   return rows;
  }finally{if(outer)forecastReviewReplayState=null;}
