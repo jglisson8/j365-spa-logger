@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.106.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.106.1',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -3758,6 +3758,26 @@ function setupSoakEntry(){
   });
   const submit=form.onsubmit;
   form.onsubmit=function(e){
+    // A retry can have a new ID, even after reload. Check active records only;
+    // a matching time is not proof that two people logged the same session.
+    if(Number(people.value)>0){
+      const at=entryTime(timestamp(form)),now=Date.now();
+      const match=Number.isFinite(at)&&activeEvents().find(row=>{
+        if(row.type!=='soak'||row.historical||row.bathers!==Number(people.value)||
+           row.duration_minutes!==Number(duration.value))return false;
+        const t=modelTime(row);
+        if(!Number.isFinite(t))return false;
+        const minutes=Math.abs(Math.floor(t/60000)-Math.floor(at/60000));
+        const age=now-Date.parse(row.created_at);
+        return minutes===0||(minutes===1&&age>=0&&age<10000);
+      });
+      if(match&&!window.confirm('Already saved: '+match.bathers+' '+(match.bathers===1?'person':'people')+
+        ' · '+match.duration_minutes+' min at '+SpaTime.input(modelTime(match)).slice(11,16)+
+        '. Save a separate soak?')){
+        e.preventDefault();
+        return;
+      }
+    }
     const result=submit.call(this,e);
     conditionUI();
     sync();return result;
