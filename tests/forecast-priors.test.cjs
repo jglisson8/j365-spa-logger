@@ -9,6 +9,24 @@ const jets=(id,fill_cycle_id,timestamp)=>({id,fill_cycle_id,timestamp,type:'main
 const history=[old,test('fc1',old.id,'2026-11-01T08:00',{fc_ppm:6}),test('fc2',old.id,'2026-11-02T08:00',{fc_ppm:3}),test('fc3',old.id,'2026-11-03T08:00',{fc_ppm:2}),
  test('p1',old.id,'2026-11-05T09:00',{ph:7.3,ta_ppm:110,temperature_f:104}),test('p2',old.id,'2026-11-05T13:00',{ph:7.34,ta_ppm:110}),jets('old-jets',old.id,'2026-11-05T14:10'),test('p3',old.id,'2026-11-05T16:00',{ph:7.43,ta_ppm:110})];
 const initial=test('fresh-test',fresh.id,'2026-11-08T14:00',{ph:7.5,ta_ppm:170,fc_ppm:5,temperature_f:104}),currentJets=jets('new-jets',fresh.id,'2026-11-08T14:20');
+// A new fill can constrain transferred gas loss before it has two exact pairs.
+const ceiling=test('ceiling',fresh.id,'2026-11-08T15:00',{ph_bounds:{operator:'>=',value:8}});
+const transfer=events=>{
+ c.transferRows=[...history,fresh,...events];
+ return run('forecastPhPrior(transferRows,transferRows.at(-1),phGasFit(transferRows,transferRows.at(-1)))');
+};
+const base=transfer([initial]),idle=transfer([initial,ceiling]),aired=transfer([initial,currentJets,ceiling]);
+assert.ok(idle.covered>base.covered,'8+ must constrain a transferred rate even with no exact local endpoint');
+assert.equal(idle.air,base.air);
+assert.ok(aired.air>base.air);
+assert.equal(aired.exact,0);assert.equal(aired.bounded,1);
+assert.equal(aired.rows[0].b,ceiling.id);
+const satisfied=transfer([{...initial,ph:7.99},currentJets,ceiling]);
+assert.equal(satisfied.air,base.air);assert.equal(satisfied.covered,base.covered);
+const second=transfer([initial,currentJets,ceiling,{...initial,id:'next',timestamp:'2026-11-08T16:00'},{...ceiling,id:'second',timestamp:'2026-11-08T17:00'}]);
+assert.equal(second.bounded,2);assert.ok(second.covered>aired.covered);
+assert.equal(transfer([initial,{...currentJets,type:'water_top_off',gallons:20},ceiling]).covered,base.covered);
+assert.equal(ceiling.ph,undefined);assert.equal(transfer([initial]).bounded,0);
 c.rows=[...history,fresh,initial,currentJets];const before=JSON.stringify(c.rows);
 const fc=run('fcProjection(rows,now)'),ph=run('balanceProjection(rows,"ph",now)');
 assert.equal(fc.forecast_kind,'extrapolated');assert.equal(fc.points[0].v,5);assert.equal(fc.historical_prior.local_pairs,0);

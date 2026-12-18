@@ -78,9 +78,28 @@ function forecastPhPrior(events,sample,local){
    return expected>=.001?Math.max(0,Math.min(3,r.y/expected)):null;
   }).filter(Number.isFinite);
   const scale=!local.ready&&ratios.length?(2+ratios.reduce((a,b)=>a+b,0))/(2+ratios.length):1;
-  const blend=(a,b)=>a*shrink*scale*weight+(b??0)*(1-weight);
+  const rows=local.rows??[],bounds=rows.filter(r=>r.bounded);
+  let covered=old.covered*shrink*scale,air=old.air*shrink*scale;
+  // Constrain only the inherited component. Project the missing log-carbon
+  // loss onto the same day / quarter-hour axes and caps as phGasFit.
+  // A satisfied lower bound gives no evidence for reducing either rate.
+  let evidence=2+ratios.length;
+  const supplemental=local.inventoryRows??[];
+  for(const r of [...bounds,...supplemental]){
+   const x=r.hours/24,z=r.air_by_exponent[seatFit.index]/.25;
+   const predicted=covered*24*x+air*.25*z;
+   // Numeric pairs with estimated inventory can temper excessive drift too.
+   // Do not adjust inside the chemistry range, or down from a lower bound.
+   const shortfall=r.inventory&&!r.bounded&&predicted>r.upperLoss?r.upperLoss-predicted:r.y>predicted?r.y-predicted:0;
+   if(!shortfall)continue;
+   evidence+=r.weight;
+   const step=shortfall/(x*x+z*z),gain=r.weight/evidence;
+   covered+=gain*Math.max(-covered,Math.min(.48/24-covered,step*x/24));
+   air+=gain*Math.max(-air,Math.min(.5/.25-air,step*z/.25));
+  }
+  const blend=(a,b)=>a*weight+(b??0)*(1-weight);
   // Idle-only tests cannot establish that the jets have no effect.
-  return {...(local.ready?local:old),covered:blend(old.covered,local.covered),air:local.independent?blend(old.air,local.air):old.air*shrink*scale,spread:Math.max(1,local.spread??0),seatFit,prior:{kind:'ph',historical_pairs:old.exact,historical_bounds:old.bounded,local_pairs:n,weight},provisional:true};
+  return {...(local.ready?local:old),rows,exact:n,bounded:bounds.length,covered:blend(covered,local.covered),air:local.independent?blend(air,local.air):air,spread:Math.max(1,local.spread??0),seatFit,prior:{kind:'ph',historical_pairs:old.exact,historical_bounds:old.bounded,local_pairs:n,local_bounds:bounds.length,inventory_pairs:supplemental.length,weight},provisional:true};
  }
  return local;
 }

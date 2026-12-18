@@ -30,5 +30,26 @@ c.followup={...c.retest,id:'follow-up-ph',timestamp:new Date(c.capNow+3600000).t
 const inventoryReview=run('automaticForecastReview(followup,[...overrange,retest])?.parameters.ph');assert.ok(inventoryReview,'A numeric prediction with estimated inventory can be checked, not promoted to clean chemistry');assert.equal(inventoryReview.prediction_basis.estimated_inventory,true);assert.equal(inventoryReview.ph_interval.calibrated,false);
 c.badInventory=[...c.rows,{id:'unknown-dichlor-dose',type:'chemical_addition',fill_cycle_id:'tablet-ph-fill',timestamp:'2026-11-11T18:00',product:'Dichlor',amount:1,unit:'unmeasured scoop'}];
 assert.equal(run('calculatedCya(badInventory,rows.find(e=>e.id==="bounded-start").timestamp).ph_scenario_usable'),false,'The tablet exception cannot hide an unrelated missing-dose problem');
+// Ended, stable inventory can inform the borrowed rate, not the clean fit.
+const start=test('after-load',fresh.id,'2026-12-01T18:40',{ph:7.3,ta_ppm:70});
+const end=test('after-night',fresh.id,'2026-12-02T10:12',{ph:7.5});
+const bleach={...c.rows.find(e=>e.id==='end-tablets'),id:'overnight-dose',timestamp:'2026-12-01T18:45'};
+const replay=(events,extra=[],last=end)=>{
+ c.series=[...events,start,...extra,last];
+ return run('forecastPhPrior(series,series.at(-1),phGasFit(series,series.at(-1)))');
+};
+const adjusted=replay(c.rows,[bleach]),cleaner=replay(c.rows),base=p.gasFit;
+assert.equal(adjusted.prior.inventory_pairs,1);
+assert.equal(adjusted.exact,0);
+assert.equal(adjusted.rows.length,0);
+assert.ok(adjusted.covered>base.covered);
+assert.ok(cleaner.covered>adjusted.covered);
+assert.equal(cleaner.air,base.air);
+assert.equal(replay(c.badInventory).prior.inventory_pairs,0);
+assert.equal(replay(c.rows.filter(e=>e.id!=='end-tablets')).prior.inventory_pairs,0);
+assert.equal(replay(c.rows,[{...bleach,unit:'unknown'}]).prior.inventory_pairs,0);
+assert.equal(replay(c.rows,[{...bleach,product:'Dry acid'}]).prior.inventory_pairs,0);
+assert.ok(replay(c.rows,[],{...end,ph:7.3}).covered<base.covered,'A flat measured interval can temper excessive rise');
+assert.equal(replay(c.rows,[],{...end,ph:undefined,ph_bounds:{operator:">=",value:8}}).exact,0);
 assert.equal(JSON.stringify(c.rows),original);
 console.log('PASS: ended tablets retain nonlinear pH drift from historical rates, bounded evidence, calculated endpoint, sensitivity range and strict learning guards');
