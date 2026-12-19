@@ -23,6 +23,25 @@ assert.ok(Math.abs(fit.rows[0].total-fit.rows[0].background-1.5)<1e-6);
 assert.ok(Math.abs(fit.ounces-2/1.49)<1e-6);
 assert.ok(fit.checks>0&&fit.mae<1e-6);
 assert.equal(JSON.stringify(rows),original);
+// At 60 hours the previous hard cutoff discarded even a well-timed late soak.
+function spaced(hours,at=hours-4,extra=[],lead=6){
+ const end=rows[3].fc_ppm*Math.exp(-k*hours)-.5*Math.exp(-k*(hours-at))+1.49*Math.exp(-k*lead);
+ c.spacedRows=[...rows.slice(0,4),bath(at,1),bleach(hours-lead),...extra,fc(hours,end)];
+ return run('batherCalibration(spacedRows,Infinity)');
+}
+assert.equal(spaced(60).n,1);
+assert.equal(spaced(60,56,[],3).censored,1);
+assert.ok(Math.abs(spaced(72).rate-2)<1e-6);
+assert.equal(spaced(72.01).n,0);
+assert.equal(spaced(60,1).n,0);
+assert.equal(spaced(60,56,[event(30,'water_top_off',{gallons:3})]).n,0);
+assert.equal(spaced(60,56,[event(30,'note',{operating_condition:{key:'uv_enabled',value:false}})]).n,0);
+const longRow=spaced(60).rows[0];
+assert.equal(longRow.weight,.5);
+assert.equal(spaced(48).rows[0].weight,1);
+c.mixedEvidence=[fit.rows[0],longRow,longRow];
+assert.equal(run('batherStats(mixedEvidence)').ready,false);
+assert.equal(run('batherStats([...mixedEvidence,...mixedEvidence.slice(1)])').ready,true);
 for(const extra of [event(1.7,'water_top_off',{gallons:1}),event(2,'note',{operating_condition:{key:'uv_enabled',value:true}}),event(2,'chemical_addition',{product:'unknown',amount:1,unit:'cup'}),fc(8,0)]){
  c.extra=extra;assert.ok(!run('batherCalibration([...rows,extra],now)').rows.some(r=>r.start===t));
 }

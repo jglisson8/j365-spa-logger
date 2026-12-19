@@ -14,12 +14,15 @@ function batherCalibration(events,now){
   if(!baths.length)continue;
   const reject=reason=>excluded.push({start,end,reason});
   const fill=effectiveModelFill(a,ordered);
-  if(!fill||effectiveModelFill(b,ordered)!==fill||end-start>48*hour||
+  const hours=(end-start)/hour,extended=hours>48;
+  if(hours>FC_EXTRA.maxHours){reject('Over '+FC_EXTRA.maxHours+' hours between FC tests');continue;}
+  if(!fill||effectiveModelFill(b,ordered)!==fill||
      [a,b].some(x=>x.historical||isStripParameter(x,'fc_ppm')||x.fc_ppm>10||tests.some(y=>x!==y&&modelTime(x)===modelTime(y)))||
      active.some(e=>modelTime(e)==null&&['chemical_addition','soak','water_top_off','water_change','chemistry'].includes(e.type)&&overlapsModelInterval(e,a,b))){
    reject('Ambiguous readings, fill or timing');continue;
   }
-  if(a.fc_ppm<=0||b.fc_ppm<=0){reject('Depleted FC');continue;}
+  const floor=extended?FC_EXTRA.minResidual:0;
+  if(a.fc_ppm<=floor||b.fc_ppm<=floor){reject('Depleted FC');continue;}
   if(fcRecoveryBetween(active,a,b)){reject('Water recovery');continue;}
   if(conditionTransition(ordered,a,b)||tabletOverlap(ordered,start,end,fill).length||
      ordered.some(e=>isExposure(e)&&fcDisturbance(e,start,end)||aerationSessionStart(e)&&modelTime(e)<end||
@@ -72,32 +75,47 @@ function batherCalibration(events,now){
   const immediate=(baseline-tailLoss-b.fc_ppm)/scale,total=a.fc_ppm+additions-b.fc_ppm;
   const demand=immediate*batherHours+tailUsed,background=total-demand;
   if(invalid||!Number.isFinite(immediate)||immediate<0||immediate>12||background<-.00001){reject('Unknown addition or inconsistent balance');continue;}
-  if(preDose.some(p=>p.available-immediate*p.scale<=0)){reject('Depleted FC');continue;}
+  if(preDose.some(p=>p.available-immediate*p.scale<=floor)){reject('Depleted FC');continue;}
+  // Inverting a faint signal amplifies endpoint error. Limit the amplification
+  // to 5x for extended gaps, based on timing, not the observed loss.
+  if(extended&&scale/batherHours<.2){reject('Too little soak signal at retest');continue;}
   const env=environmentContext(ordered,baths[0].timestamp);
   const shared=fn=>baths.every(x=>fn(x)===fn(baths[0]))?fn(baths[0]):null;
-  const observation={start,end,before:a.fc_ppm,after:b.fc_ppm,batherHours,additions,total,background,demand,
+  const observation={start,end,hours,weight:extended?FC_EXTRA.weight:1,before:a.fc_ppm,after:b.fc_ppm,batherHours,additions,total,background,demand,
    rate:demand/batherHours,immediate,tailUsed,delayed:delayed.ready,
    showered:shared(x=>x.showered),temperature:shared(x=>x.temperature_f??(env.temperature_source==='106°F working assumption'?null:env.temperature_f)),
    uv:env.uv_enabled,filtration:env.filtration,minutes:shared(x=>x.duration_minutes),air:shared(x=>x.jet_air_use)};
   const prior=rows.filter(r=>r.delayed===observation.delayed);
-  if(prior.length>=3){
-   observation.predicted=baseline-tailLoss-scale*median(prior.map(r=>r.immediate));
+  if(batherWeight(prior)>=3){
+   observation.predicted=baseline-tailLoss-scale*batherMedian(prior,'immediate');
    observation.error=observation.predicted-b.fc_ppm;
   }
   rows.push(observation);
  }
  const summary=batherStats(rows);
- return {...summary,rows,excluded,censored:excluded.filter(r=>r.reason==='Depleted FC').length,effects:batherEffects(rows)};
+ return {...summary,rows,excluded,censored:excluded.filter(r=>r.reason==='Depleted FC').length,effects:batherEffects(rows.filter(r=>r.weight===1))};
+}
+const batherWeight=rows=>rows.reduce((s,r)=>s+(r.weight??1),0);
+function batherMedian(rows,key){
+ const half=batherWeight(rows)/2,sorted=[...rows].sort((a,b)=>a[key]-b[key]);
+ let sum=0;
+ for(const [i,r] of sorted.entries()){
+  sum+=r.weight??1;
+  if(sum===half)return (r[key]+sorted[i+1][key])/2;
+  if(sum>half)return r[key];
+ }
+ return null;
 }
 function batherStats(rows){
- const n=rows.length,rate=n?median(rows.map(r=>r.rate)):null;
- const mean=n?rows.reduce((s,r)=>s+r.rate,0)/n:null;
- const sd=n>1?Math.sqrt(rows.reduce((s,r)=>s+(r.rate-mean)**2,0)/(n-1)):null;
+ const n=rows.length,weight=batherWeight(rows),rate=batherMedian(rows,'rate');
+ const mean=n?rows.reduce((s,r)=>s+(r.weight??1)*r.rate,0)/weight:null;
+ const df=n?weight-rows.reduce((s,r)=>s+(r.weight??1)**2,0)/weight:0;
+ const sd=df>0?Math.sqrt(rows.reduce((s,r)=>s+(r.weight??1)*(r.rate-mean)**2,0)/df):null;
  const errors=rows.filter(r=>Number.isFinite(r.error)),checks=errors.length;
  const mae=checks?errors.reduce((s,r)=>s+Math.abs(r.error),0)/checks:null;
- const ready=n>=3&&rate>0&&sd<=rate*.5;
- return {n,rate,immediate:n?median(rows.map(r=>r.immediate)):null,ounces:n?rate/BLEACH_PPM_PER_FLOZ:null,sd,checks,mae,ready,
-  confidence:!ready?'Limited':checks>=6&&mae<=.5&&sd<=rate*.25?'Stronger':'Developing'};
+ const ready=weight>=3&&rate>0&&sd<=rate*.5;
+ return {n,weight,rate,immediate:batherMedian(rows,'immediate'),ounces:n?rate/BLEACH_PPM_PER_FLOZ:null,sd,checks,mae,ready,
+  confidence:!ready?'Limited':batherWeight(errors)>=6&&mae<=.5&&sd<=rate*.25?'Stronger':'Developing'};
 }
 function batherEffects(rows){
  // Exploratory only: demand contrasts must improve chronological validation.

@@ -208,9 +208,17 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.match(await page.locator('#historySheet h2').innerText(),/⅓ cup/);
    assert.ok(comparison.includes('≈'+frozen.expected+' ppm'));
    assert.match(comparison,/Measured 6.8 ppm/);assert.match(comparison,/Measured − forecast/);
-   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-history-comparison.png'),animations:'disabled'});
+   // Let the native modal settle before capture and exercise the phone tap.
+   await page.locator('#historySheet').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-history-comparison.png')});
    assert.equal(await page.evaluate(()=>JSON.stringify(read())),frozen.records);
-   await page.locator('#historySheet .sheet-close').click({timeout:2000});
+   const close=page.locator('#historySheet .sheet-close');
+   await page.waitForFunction(()=>{
+    const button=document.querySelector('#historySheet .sheet-close'),r=button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+   },null,{timeout:2000});
+   await close.tap({timeout:2000});
+   assert.ok(await page.locator('#historySheet').isHidden());
    await page.waitForFunction(()=>!history.state?.spaDialog);
    await page.evaluate(original=>{localStorage.setItem('j365_spa_events_v2',original);render();},original);
    await page.locator('[data-tab="soak"]').tap();
