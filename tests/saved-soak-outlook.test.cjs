@@ -1,0 +1,35 @@
+const assert=require('node:assert/strict'),{c,run,element}=require('./app-harness.cjs')();
+element('fcMinimum').value='1';
+const hour=3600000,t=Date.parse('2026-12-01T08:00Z');
+const row=(h,type,data)=>({id:type+h,timestamp:new Date(t+h*hour).toISOString(),type,fill_cycle_id:'f',...data});
+const fc=(h,fc_ppm)=>row(h,'chemistry',{fc_ppm});
+const base=[row(-1,'water_change',{full:true,new_fill_cycle_id:'f',gallons:395}),fc(0,8),fc(12,6),fc(24,4.5)];
+const s=row(36,'soak',{bathers:1,duration_minutes:15,showered:true});
+const rows=[...base,s],raw=JSON.stringify(rows);
+function view(events=rows,h=36.25,soak=s){
+ c.ev=events;c.at=t+h*hour;c.s=soak;c.p=run('fcProjection(ev,at)');
+ return run('savedSoakOutlook(ev,s,p,at,{lower:1,upper:10})');
+}
+const saved=view();
+assert.equal(saved.fc,c.p.current);
+assert.equal(saved.demand,c.p.soakFit.rate*15);
+assert.equal(saved.later,run('chartProjectionValue(p,at+12*3600000)'));
+assert.match(saved.timing,/target/);
+assert.match(run('postSoakPlan(ev,p,at,at+3600000,4,{lower:1,upper:10}).reason'),/older|last FC/i);
+assert.equal(JSON.stringify(rows),raw);
+assert.equal(view(rows,36).fc,saved.fc,'A start logged now projects to the end only once');
+assert.ok(view(rows,60).extended);
+assert.equal(view([base[0],s]).fc,null);
+assert.equal(view(base),null);
+assert.equal(view([...rows,row(37,'water_change',{full:true,new_fill_cycle_id:'g',gallons:395})],38),null);
+const heavy={...s,bathers:3,duration_minutes:60};
+const low=view([...base,heavy],37,heavy);
+assert.equal(low.fc,0);
+assert.ok(low.demand>4);
+assert.match(low.warning,/demand|deplet/i);
+assert.equal(view([...rows,fc(37,5)],37).fc,5);
+assert.equal(view([...rows,fc(37,5)],37).demand,null);
+const bleach=row(36.3,'chemical_addition',{product:'7.5% bleach',amount:2,unit:'fl oz'});
+assert.equal(view([...rows,bleach],37).fc,c.p.current);
+assert.match(run('postSoakPlan(ev,p,at,at+3600000,4,{lower:1,upper:10}).reason'),/mixing/);
+console.log('PASS: saved soak uses actual FC curve, sparse data, stale vs dose, depletion, retest, undo and refill');

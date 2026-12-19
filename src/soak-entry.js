@@ -1,3 +1,37 @@
+// Read the already-adjusted curve. Never simulate the saved soak a second time.
+function savedSoakOutlook(events,soak,p,now,limits){
+ if(!soak||soak.type!=='soak'||soak.historical||!events.some(e=>e.id===soak.id)||
+    !(soak.bathers>0&&soak.duration_minutes>0)||!Number.isFinite(modelTime(soak)))return null;
+ const fill=effectiveModelFill(soak,events);
+ if(fill&&fill!==parameterFrameworkFill(events,now))return null;
+ const finish=modelTime(soak)+soak.duration_minutes*60000;
+ const at=Math.max(finish,now),laterAt=at+12*3600000;
+ const anchor=p?.points?.[0],sample=events.find(e=>e.id===anchor?.event_id);
+ const measured=Number.isFinite(sample?.fc_ppm)?sample.fc_ppm:null;
+ const unavailable=warning=>({fc:null,measured,warning});
+ if(modelTime(soak)>now)return unavailable('This soak starts later. It is not in the current forecast.');
+ if(!Number.isFinite(p?.current)||p.blocked||p.interruption||at>=(p.forecast_stop??Infinity))
+  return unavailable(p?.interruption?.message||(!fill?'No current fill baseline.':measured==null?'No timed FC sample for this fill.':'FC forecast unavailable for this interval.'));
+ const fc=at===now?p.current:chartProjectionValue(p,at);
+ if(!Number.isFinite(fc))return unavailable('End-of-soak FC unavailable.');
+ const included=p.points?.some(x=>x.jump_kind==='soak'&&x.event_id===soak.id);
+ const demand=included&&p.soakFit&&typeof soak.showered==='boolean'?
+  soakDemand(p.soakFit,soak.bathers,soak.duration_minutes,soak.showered):null;
+ const later=chartProjectionValue(p,laterAt),horizon=p.supported_until??p.horizon??Infinity;
+ const uncertain=p.tablet_context||p.demandBalance||p.strip_scenarios||p.strip_anchor||p.soak_scenarios;
+ const crossing=p.cross;
+ const timing=fc<=limits.lower?'At or below '+limits.lower+' ppm '+(at>now?'at finish':'now'):
+  !uncertain&&Number.isFinite(crossing)&&crossing>at&&crossing<(p.forecast_stop??Infinity)?
+   'Lower target ('+limits.lower+' ppm) '+forecastClock(crossing,now):'';
+ const warning=p.recovery?'Water recovery · Avoid soaking until resolved.':
+  p.tablet_context?'Conditional · Tablet release excluded.':
+  p.demandBalance?'Remaining demand uncertain after depletion.':
+  p.loadWatch?'Heavy use · FC may fall faster.':
+  uncertain?'Conditional estimate.':fc>limits.upper?'Above upper FC target.':'';
+ return {fc,demand,measured,atFinish:at>now,timing,warning,
+  later:Number.isFinite(later)?later:null,
+  extended:at>horizon||Number.isFinite(later)&&laterAt>horizon||!!timing&&crossing>at&&crossing>horizon};
+}
 // Presets drive the original controls; only the existing submit/start/finish
 // handlers create events. Keep owner entry separate from the guest form.
 function setupSoakEntry(){
@@ -8,18 +42,52 @@ function setupSoakEntry(){
   const preview=document.createElement('div');
   preview.id='soakFcPreview';preview.className='help';preview.setAttribute('aria-live','polite');
   saveButton.before(preview);
+  const result=document.createElement('section');
+  result.id='savedSoakOutlook';result.hidden=true;result.setAttribute('role','status');
+  form.before(result);
+  let savedId=null;
+  function dismiss(){savedId=null;result.hidden=true;}
+  function showSaved(events,p,now){
+    const soak=events.find(e=>e.id===savedId);
+    const view=savedSoakOutlook(events,soak,p,now,limits);
+    if(!view){dismiss();return;}
+    const ppm=v=>'≈'+v.toFixed(1)+' ppm';
+    const lines=['Saved · '+soak.bathers+' × '+soak.duration_minutes+' min'];
+    if(view.fc!=null){
+      lines.push('FC '+(view.atFinish?'at finish':'now')+' '+ppm(view.fc)+(view.later!=null?' → '+ppm(view.later)+' in 12 h':''));
+      if(view.demand!=null)lines.push('Soak demand '+ppm(view.demand)+' · already included');
+      if(view.timing)lines.push(view.timing);
+      lines.push('No further use or doses'+(view.extended?' · Extrapolated':''));
+    }else if(view.measured!=null)lines.push('Last measured FC: '+view.measured+' ppm');
+    if(view.warning)lines.push(view.warning);
+    result.replaceChildren();
+    for(const line of lines){
+      const el=document.createElement(line.startsWith('FC ')?'strong':'div');
+      el.textContent=line;result.append(el);
+    }
+    result.hidden=false;
+  }
   let projection,limits,highTest;
   function refreshForecast(){
     const events=activeEvents(),now=Date.now(),models={},context=actionContext(events,now,models);
     const p=models.fc_ppm??fcProjection(events,now);
     projection=soakForecastAvailable(context,p)?p:null;
     limits=context.limits.fc_ppm;highTest=context.fcTestHigh;
+    if(savedId)showSaved(events,p,now);
     updatePreview();
   }
-  form.addEventListener('submit',()=>queueMicrotask(refreshForecast));
+  form.addEventListener('soak-saved',e=>{
+    savedId=e.detail;
+    queueMicrotask(()=>{
+      refreshForecast();
+      if(!result.hidden)result.scrollIntoView?.({block:'nearest'});
+    });
+  });
+  form.addEventListener('input',dismiss);
+  form.addEventListener('change',dismiss);
   function updatePreview(){
     preview.hidden=true;
-    if(!projection||people.value==='0'||appWorkflowState.dateDirty.has(form)||running)return;
+    if(savedId||!projection||people.value==='0'||appWorkflowState.dateDirty.has(form)||running)return;
     const minutes=Number(duration.value),count=Number(people.value);
     const limit=limits.lower,s=soakScenario(projection,Date.now(),count,$('showered').checked,limit);
     if(!s||!(minutes>0)||minutes>120)return;
@@ -160,6 +228,7 @@ function setupSoakEntry(){
   const tab=setTab;
   setTab=function(name,...args){
     const result=tab(name,...args);
+    if(name!=='soak')dismiss();
     if(name==='soak'){
       if(!appWorkflowState.dateDirty.has(form))setClock(localNow());
       refreshForecast();
@@ -182,6 +251,8 @@ function setupSoakEntry(){
   const style=document.createElement('style');
   style.textContent=`
   #tab-soak{padding:14px}
+  #savedSoakOutlook{padding:12px;margin-bottom:12px;background:#102c33;border:1px solid #38655f;border-radius:12px;font-size:14px;line-height:1.5;color:#c2d9e1}
+  #savedSoakOutlook strong{display:block;color:#9fe5da;font-size:16px}
   #soakForm{display:flex;flex-direction:column;gap:6px}
   #soakFcPreview{font-size:13px;margin:0;font-variant-numeric:tabular-nums}
   #soakForm [hidden]{display:none!important}

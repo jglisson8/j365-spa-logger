@@ -177,6 +177,8 @@ function setupAppWorkflow(){
     const activity=$('maintenanceActivity').value;
     const result=originalSave(events,message,autoSync),saved=read(),fresh=events.filter(e=>!before.has(e.id)&&saved.some(r=>r.id===e.id));
     if(form&&fresh.length){
+      const soak=fresh.find(e=>e.type==='soak');
+      if(soak)form.dispatchEvent(new CustomEvent('soak-saved',{detail:soak.id}));
       savedGeneration.set(form,(savedGeneration.get(form)||0)+1);
       if(form.id==='maintenanceForm'&&safeActivity(activity)){prefs.service=activity;persist();}
       queueMicrotask(()=>{resetBaseline(form);review();});

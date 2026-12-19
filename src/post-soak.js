@@ -29,11 +29,14 @@ function postSoakPlan(events,p,now,next,residual,limits,profile){
  if(recovery&&(fit.pairs?.at(-1)?.to!==before.id||fit.pairs.at(-1).end!==anchor.t||
     !Number.isFinite(anchor.excessK)||p.current<FC_EXTRA.minResidual))
   return stop('Avoid soaking. A fresh, qualifying recovery interval is needed.');
- if(!before||before.condition_conflicts?.length||before.historical||!Number.isFinite(before.fc_ppm)||isStripParameter(before,'fc_ppm')||before.fc_ppm<=0||now-anchor.t>6*hour||
-    p.points.some(x=>x.v<=0)||tabletOverlap(events,anchor.t,now,effectiveModelFill(last,events)).length||
-    events.some(e=>modelTime(e)!=null&&modelTime(e)>=(recovery?anchor.t:modelTime(last))&&modelTime(e)<=now&&
-      (e.type==='chemical_addition'||e.type==='water_change'||e.type==='water_top_off'||isExposure(e))))
+ const changes=events.filter(e=>modelTime(e)!=null&&modelTime(e)>=(recovery?anchor.t:modelTime(last))&&modelTime(e)<=now);
+ if(changes.some(e=>e.type==='chemical_addition'&&bleachDosePpm(e,events)?.ppm>0))
   return stop('Check FC after mixing. No repeat dose suggested for this soak.');
+ if(now-anchor.t>6*hour)return stop('Last FC reading is older than 6 hours. The forecast is still available, but a dose needs a newer reading.');
+ if(!before||before.condition_conflicts?.length||before.historical||!Number.isFinite(before.fc_ppm)||isStripParameter(before,'fc_ppm')||before.fc_ppm<=0||
+    p.points.some(x=>x.v<=0)||tabletOverlap(events,anchor.t,now,effectiveModelFill(last,events)).length||
+    changes.some(e=>e.type==='chemical_addition'||e.type==='water_change'||e.type==='water_top_off'||isExposure(e)))
+  return stop('The reading or intervening activity does not support a dose calculation.');
  if(!Number.isFinite(next)||next<=now||next>Math.min(now+24*hour,p.supported_until??p.horizon??now)||next>=(p.forecast_stop??Infinity))
   return stop('Choose a future test within the supported forecast and the next 24 hours.');
  const upper=Math.min(10,limits.upper),lower=Math.max(3,limits.lower);

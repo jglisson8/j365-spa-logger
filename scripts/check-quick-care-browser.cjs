@@ -210,6 +210,21 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.match(comparison,/Measured 6.8 ppm/);assert.match(comparison,/Measured − forecast/);
    await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-history-comparison.png'),animations:'disabled'});
    assert.equal(await page.evaluate(()=>JSON.stringify(read())),frozen.records);
+   await page.locator('#historySheet .sheet-close').click({timeout:2000});
+   await page.waitForFunction(()=>!history.state?.spaDialog);
+   await page.evaluate(original=>{localStorage.setItem('j365_spa_events_v2',original);render();},original);
+   await page.locator('[data-tab="soak"]').tap();
+   await page.locator('#soakForm [type=submit]').tap();
+   const outlook=page.locator('#savedSoakOutlook');
+   await outlook.waitFor({timeout:3000});
+   assert.match(await outlook.innerText(),/FC at finish.*≈/);
+   assert.match(await outlook.innerText(),/Soak demand/);
+   assert.ok(await preview.isHidden());
+   assert.ok(await outlook.evaluate(n=>n.scrollWidth<=n.clientWidth+1&&n.getBoundingClientRect().bottom<document.querySelector('.tabs').getBoundingClientRect().top));
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-saved-soak.png')});
+   await page.locator('#undoLastSave').tap();
+   assert.ok(await outlook.isHidden());
+   assert.ok(await preview.isVisible());
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
    console.log('PASS '+engine+': current-value tiles, sample ages, all-clear guidance, direct pH trend, exact recent-dose shortcut, product isolation and no writes');await context.close();
   }finally{await browser.close();}
