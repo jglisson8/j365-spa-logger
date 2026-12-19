@@ -46,9 +46,10 @@ function recoveryTrendLabel(p){
 }
 function trendStatsHtml(meta,now){
  const s=trendStatistics(meta,now,chartBounds(meta.key));
- const recovery=meta.key==='fc_ppm'&&meta.start<=now&&now<=meta.end&&recoveryTrendLabel(meta.projection)
+ const demand=meta.key==='fc_ppm'&&meta.start<=now&&now<=meta.end?excessDemandText(meta.projection):'';
+ const recovery=(demand?'<div class="trend-stats">'+esc(demand)+'</div>':'')+(meta.key==='fc_ppm'&&meta.start<=now&&now<=meta.end&&recoveryTrendLabel(meta.projection)
   ?'<div class="trend-stats"><b>'+esc(recoveryEvidence(meta.projection.recovery))+'</b><small>Half-life reflects the current loss rate. Excess demand tapers toward normal while FC is available. Its own half-life is '+
-   (meta.projection.recovery.fit.comparisons?'≈'+(Math.LN2/meta.projection.recovery.fit.lambda).toFixed(1)+' h from recent tests and the starting assumption':'assumed to be 24 h')+'. Retest to confirm.</small></div>':'';
+   (meta.projection.recovery.fit.comparisons?'≈'+(Math.LN2/meta.projection.recovery.fit.lambda).toFixed(1)+' h from recent tests and the starting assumption':'assumed to be 24 h')+'. Retest to confirm.</small></div>':'');
  if(!s.count&&!s.covered)return recovery+'<div class="trend-stats">No timed numeric samples in this window.</div>';
  const digits=meta.key==='ph'?2:1,unit=meta.key==='ph'?'':' ppm';
  const fmt=n=>n==null?'—':n.toFixed(digits);

@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.107.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.108.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -859,9 +859,13 @@ function fcProjection(events,now=Date.now()){
   if(Number.isFinite(p.current))p.forecast_kind='conditional';
   p.status=(p.demandBalance.censored?'Remaining soak demand is unknown after depletion.': 'Soak demand may have exceeded available FC. Later doses first offset the estimated shortfall.')+' Test after mixing before adding more.';
  }
- if(recovery)return {...p,recovery:{...recovery,...(loadWatch?{loadWatch}:{}),
-  ...(p.model?.recoveryFit&&!p.interruption&&!p.tablet_context?{fit:p.model.recoveryFit}:{})}};
- return loadWatch?{...p,loadWatch}:p;
+ if(recovery)p.recovery={...recovery,...(loadWatch?{loadWatch}:{}),
+  ...(p.model?.recoveryFit&&!p.interruption&&!p.tablet_context?{fit:p.model.recoveryFit}:{})};
+ else if(loadWatch)p.loadWatch=loadWatch;
+ if(p.recovery?.fit?.priorEpisodes)p.forecast_kind='conditional';
+ const excess=projectedExcessDemand(p,now);
+ if(excess)p.excessDemand=excess;
+ return p;
 }
 function fcProjectionCore(events,now=Date.now(),{useRecovery=true}={}){
  events=elapsedAerationView(events,now);
@@ -2213,6 +2217,39 @@ function reconcileSoakDemand(p,events,fill,now){
  p.points=replay;p.value=replay.at(-1).v;
  p.current=fcChartValue(p,replay.at(-1),now);
 }
+// Reporting only: partition the existing curve. The deficit is already
+// booked and is not added to future consumption or converted into bleach.
+function projectedExcessDemand(p,now){
+ const fit=p.model?.recoveryFit;
+ if(!p.demandBalance&&!p.loadWatch&&!p.recovery?.loadWatch&&!fit)return null;
+ if(p.tablet_context||p.blocked||p.interruption||p.strip_scenarios||p.strip_anchor||!Number.isFinite(p.current))return null;
+ const result={outstanding:p.demandBalance?.outstanding??null,ppm:null,hours:12};
+ if(p.demandBalance||p.current<=FC_EXTRA.minResidual)return result;
+ const end=now+result.hours*3600000;
+ if(end>=(p.forecast_stop??Infinity)||!Number.isFinite(p.horizon))return result;
+ result.extended=end>(p.supported_until??p.horizon);
+ const ordinary=fit?.normalK??p.points.at(-1).k;
+ if(!(ordinary>0)||!fit&&!p.delayed?.ready)return result;
+ // Integrate background k * FC(t) on the actual curve. Subtracting two
+ // endpoints alone would miss background avoided as the residual falls.
+ let prev=p.current,background=0;
+ for(let i=1;i<=48;i++){
+  const v=chartProjectionValue(p,now+i*900000);
+  if(!Number.isFinite(v)||v<FC_EXTRA.minResidual)return {...result,limited:true};
+  background+=ordinary*(prev+v)*.125;
+  prev=v;
+ }
+ const ppm=Math.max(0,p.current-prev-background);
+ return {...result,ppm,background,atEnd:prev,priorEpisodes:fit?.priorEpisodes??0};
+}
+function excessDemandText(p){
+ const d=p?.excessDemand;
+ if(!d)return '';
+ if(d.outstanding>0)return 'Unmet soak demand ≈'+d.outstanding.toFixed(1)+' ppm FC · Test before dosing.';
+ if(d.ppm!=null)return 'Extra FC loss over '+d.hours+' h ≈'+d.ppm.toFixed(1)+' ppm'+(d.priorEpisodes?' · Based on earlier recovery':'')+(d.extended?' · Extrapolated':'')+' · Already included in forecast.';
+ if(d.limited)return 'FC may run out within 12 h. Test to check remaining demand.';
+ return 'Extra demand unknown · Check FC after mixing.';
+}
 function heavySoakMessage(w){
  if(w.depletion)return 'FC may be depleted. Remaining soak demand is uncertain. Check FC after mixing before adding more.';
  return 'Heavy use: '+(w.single===false?w.rolling+' bather-min in 24 h':w.minutes+' bather-min'+(w.typical==null?'':' vs '+w.typical+' usual'))+'. FC may drop faster than forecast. Check FC again before use.';
@@ -2244,7 +2281,7 @@ function fcRecoveryBetween(events,a,b){
 }
 // Temporary scenario, not a calibration row. Anchor recency to the measurement
 // (not the display clock) so refreshing cannot make FC jump back up.
-function recoveryDecayFit(events,latest,following,now,model){
+function recoveryDecayFit(events,latest,following,now,model,collectOnly=false){
  const fill=effectiveModelFill(latest,events),episode=waterRecovery(events,now,fill),at=modelTime(latest),hour=3600000;
  if(episode?.appearance!=='cloudy'||episode.awaitingFc||at<episode.since||
     isStripParameter(latest,'fc_ppm')||latest.condition_conflicts?.length||
@@ -2279,7 +2316,9 @@ function recoveryDecayFit(events,latest,following,now,model){
   const row=supplementalDecay(events,a,b,doses,activity);
   if(row)pairs.push({from:a.id,to:b.id,k:row.k,mid:(start+end)/2,end,weight:row.weight});
  }
- if(!pairs.length)return null;
+ if(collectOnly)return pairs;
+ if(!pairs.length)return from===episode.since&&latest.fc_ppm>=FC_EXTRA.minResidual&&
+  !following.some(knownSoak)?earlyRecoveryFit(events,latest,episode,model,fill):null;
  const last=pairs.at(-1).end;
  for(const pair of pairs)pair.weight*=2**(-(last-pair.end)/(24*hour));
  // Half an idle interval of shrinkage. Never infer slower loss from cloudiness
@@ -2299,6 +2338,56 @@ function recoveryDecayFit(events,latest,following,now,model){
  }
  const k=model.k+(Math.min(4*model.k,rate)-model.k)*Math.exp(-taper.lambda*active);
  return {count:pairs.length,pairs,k,normalK:model.k,...taper};
+}
+// A load flag alone never changes decay. Borrow only the first eligible
+// interval of each previous cloudy episode, including slow responses.
+function earlyRecoveryFit(events,latest,episode,model,fill){
+ const hour=3600000,at=modelTime(latest);
+ if(!(model.k>0)||at-episode.since>48*hour||latest.historical||['blown_open','left_open'].includes(latest.cover_condition))return null;
+ const history=events.filter(e=>!e.historical&&Number.isFinite(modelTime(e))&&modelTime(e)<=at).sort(timelineOrder);
+ const context=e=>environmentContext(history,e.timestamp);
+ const band=e=>calculatedCya(history,e.timestamp,'before').band;
+ function load(since,owner){
+  const reset=history.findLast(e=>modelTime(e)<since&&e.water_appearance==='clear'&&effectiveModelFill(e,history)===owner);
+  const from=Math.max(since-48*hour,reset?modelTime(reset):-Infinity);
+  const soaks=history.filter(e=>e.type==='soak'&&modelTime(e)<=since&&modelTime(e)>from&&
+   effectiveModelFill(e,history)===owner&&typeof e.showered==='boolean'&&!e.condition_conflicts?.length&&
+   e.bathers>0&&e.duration_minutes>0);
+  const minutes=soaks.reduce((n,e)=>n+e.bathers*e.duration_minutes,0);
+  return minutes>=60?{minutes,showered:soaks.every(e=>e.showered)}:null;
+ }
+ const current=load(episode.since,fill);
+ if(!current||history.some(e=>e.type==='soak'&&modelTime(e)>episode.since&&effectiveModelFill(e,history)===fill))return null;
+ const env=context(latest),cya=band(latest);
+ if(cya==null)return null;
+ const seen=new Set(),matches=[];
+ for(const e of history){
+  if(modelTime(e)>=episode.since)break;
+  if(e.type!=='chemistry'||!(e.fc_ppm>=FC_EXTRA.minResidual))continue;
+  const owner=effectiveModelFill(e,history),t=modelTime(e),past=waterRecovery(history,t,owner);
+  if(!owner||past?.appearance!=='cloudy'||past.awaitingFc||t-past.since>48*hour||seen.has(past.since))continue;
+  const prior=load(past.since,owner);
+  if(!prior||prior.showered!==current.showered||Math.max(prior.minutes/current.minutes,current.minutes/prior.minutes)>2||
+     band(e)!==cya||!contextMatches(context(e),env))continue;
+  const prefix=events.filter(x=>modelTime(x)==null||modelTime(x)<=t);
+  const pair=recoveryDecayFit(prefix,e,[],t,model,true)?.[0];
+  if(!pair||pair.to!==e.id)continue;
+  seen.add(past.since);
+  matches.push(pair);
+ }
+ if(!matches.length)return null;
+ // Two ordinary intervals of shrinkage. Cap transferred excess at the
+ // normal rate, and taper from the first positive sample, not each reload.
+ const weight=matches.reduce((n,r)=>n+r.weight,0);
+ const extra=matches.reduce((n,r)=>n+r.weight*(r.k-model.k),0)/(2+weight);
+ if(!(extra>0))return null;
+ const samples=history.filter(e=>modelTime(e)>=episode.since&&e.type==='chemistry'&&
+  Number.isFinite(e.fc_ppm)&&effectiveModelFill(e,history)===fill);
+ const first=samples.slice(samples.findLastIndex(e=>e.fc_ppm<FC_EXTRA.minResidual)+1)[0];
+ if(!first||at-modelTime(first)>=24*hour||isStripParameter(first,'fc_ppm'))return null;
+ const taper=recoveryTaper([],model.k,events,fill);
+ const k=model.k+Math.min(model.k,extra)*Math.exp(-taper.lambda*(at-modelTime(first))/hour);
+ return {count:0,priorEpisodes:matches.length,pairs:[],normalK:model.k,k,...taper};
 }
 // Provisional excess-demand half-life (not FC half-life). Shrink the log
 // slope of consecutive excess rates toward 24 h; constrain to 6–96 h.
@@ -2374,6 +2463,7 @@ function applyRecoveryCurve(p,fit,now,minimum){
  return p;
 }
 function recoveryEvidence(r){
+ if(r.fit.priorEpisodes)return 'Early recovery · '+r.fit.priorEpisodes+' similar earlier episode'+(r.fit.priorEpisodes===1?'':'s');
  return 'Water recovery · '+r.fit.count+' recent FC interval'+(r.fit.count===1?'':'s');
 }
 // Reporting only. Keep the complete ledger available to audit and learning.
@@ -3177,9 +3267,10 @@ function recoveryTrendLabel(p){
 }
 function trendStatsHtml(meta,now){
  const s=trendStatistics(meta,now,chartBounds(meta.key));
- const recovery=meta.key==='fc_ppm'&&meta.start<=now&&now<=meta.end&&recoveryTrendLabel(meta.projection)
+ const demand=meta.key==='fc_ppm'&&meta.start<=now&&now<=meta.end?excessDemandText(meta.projection):'';
+ const recovery=(demand?'<div class="trend-stats">'+esc(demand)+'</div>':'')+(meta.key==='fc_ppm'&&meta.start<=now&&now<=meta.end&&recoveryTrendLabel(meta.projection)
   ?'<div class="trend-stats"><b>'+esc(recoveryEvidence(meta.projection.recovery))+'</b><small>Half-life reflects the current loss rate. Excess demand tapers toward normal while FC is available. Its own half-life is '+
-   (meta.projection.recovery.fit.comparisons?'≈'+(Math.LN2/meta.projection.recovery.fit.lambda).toFixed(1)+' h from recent tests and the starting assumption':'assumed to be 24 h')+'. Retest to confirm.</small></div>':'';
+   (meta.projection.recovery.fit.comparisons?'≈'+(Math.LN2/meta.projection.recovery.fit.lambda).toFixed(1)+' h from recent tests and the starting assumption':'assumed to be 24 h')+'. Retest to confirm.</small></div>':'');
  if(!s.count&&!s.covered)return recovery+'<div class="trend-stats">No timed numeric samples in this window.</div>';
  const digits=meta.key==='ph'?2:1,unit=meta.key==='ph'?'':' ppm';
  const fmt=n=>n==null?'—':n.toFixed(digits);
@@ -4730,7 +4821,7 @@ function renderWaterDashboard(panel,context,actions,projections){
   if(panel.querySelector('[data-action-alert="'+key+'"]'))tile.classList.add('review-value');
   if(result.extended)extended=true;
   if(result.cells.some(v=>v!=='—'))hasValues=true;
-  const timing=[result.timing,result.note].filter(Boolean).join(' · ');
+  const timing=[result.timing,result.note,key==='fc_ppm'?excessDemandText(p):''].filter(Boolean).join(' · ');
   const link='<button type="button" data-outlook-chart="'+key+'" aria-label="Open '+name+' trend">'+name+' ›</button>';
   rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+link+'</th>'+result.cells.map((v,i)=>'<td>'+(v==='—'?v:'<button type="button" data-outlook-at="'+times[i][1]+'" aria-label="'+name+' '+times[i][0]+' '+SpaTime.format(times[i][1],{hour:'numeric'})+' MT '+esc(v)+'">'+esc(v)+'</button>')+'</td>').join('')+'</tr>');
   if(timing)rows.push('<tr class="outlook-timing"><td colspan="3" title="'+esc(result.detail||'')+'">'+esc(timing)+'</td></tr>');

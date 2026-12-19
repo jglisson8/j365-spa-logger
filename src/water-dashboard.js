@@ -99,7 +99,7 @@ function renderWaterDashboard(panel,context,actions,projections){
   if(panel.querySelector('[data-action-alert="'+key+'"]'))tile.classList.add('review-value');
   if(result.extended)extended=true;
   if(result.cells.some(v=>v!=='—'))hasValues=true;
-  const timing=[result.timing,result.note].filter(Boolean).join(' · ');
+  const timing=[result.timing,result.note,key==='fc_ppm'?excessDemandText(p):''].filter(Boolean).join(' · ');
   const link='<button type="button" data-outlook-chart="'+key+'" aria-label="Open '+name+' trend">'+name+' ›</button>';
   rows.push('<tbody data-outlook="'+key+'"><tr><th scope="row">'+link+'</th>'+result.cells.map((v,i)=>'<td>'+(v==='—'?v:'<button type="button" data-outlook-at="'+times[i][1]+'" aria-label="'+name+' '+times[i][0]+' '+SpaTime.format(times[i][1],{hour:'numeric'})+' MT '+esc(v)+'">'+esc(v)+'</button>')+'</td>').join('')+'</tr>');
   if(timing)rows.push('<tr class="outlook-timing"><td colspan="3" title="'+esc(result.detail||'')+'">'+esc(timing)+'</td></tr>');
