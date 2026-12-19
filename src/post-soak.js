@@ -1,46 +1,85 @@
 // Owner-only calculator; never save a dose, mark a test or authorize bathing.
 function postSoakPlan(events,p,now,next,residual,limits,profile){
  const stop=reason=>({reason}),hour=3600000;
- if(p?.recovery)return stop(recoveryMessage(p.recovery));
- if(p?.loadWatch)return stop(heavySoakMessage(p.loadWatch));
- if(p?.demandBalance)return stop(p.status);
+ const recovery=p?.recovery;
+ let watch=p?.loadWatch??recovery?.loadWatch;
+ const fit=p?.model?.recoveryFit;
+ if(recovery&&(recovery.appearance!=='cloudy'||recovery.awaitingFc||!recovery.fit||!fit||fit.priorEpisodes||
+    !(fit.count>=2)||!(fit.pairs?.length>=2)||watch))
+  return stop(recoveryMessage(recovery)+' A recovery dose needs two qualifying FC intervals from this episode.');
+ if(p?.demandBalance)return stop(watch?heavySoakMessage(watch):'Remaining demand is uncertain. Check FC after mixing before adding more.');
  const last=events.filter(e=>e.type==='soak'&&modelTime(e)!=null&&modelTime(e)<=now).sort(timelineOrder).at(-1);
  const end=last&&modelTime(last)+last.duration_minutes*60000;
  const anchor=p?.points?.[0],k=p?.points?.at(-1)?.k??p?.model?.k;
- if(!last||last.historical||typeof last.showered!=='boolean'||last.condition_conflicts?.length||!(last.bathers>0&&last.duration_minutes>0)||!(end<=now&&now-end<=6*hour)||
-    !anchor||!Number.isFinite(p.current)||p.blocked||p.strip_scenarios||p.tablet_context?.active||!(k>0)||
+ if(!last||last.historical||typeof last.showered!=='boolean'||last.condition_conflicts?.length||!(last.bathers>0&&last.duration_minutes>0)||!(end<=now&&(recovery||now-end<=6*hour))||
+    !anchor||!Number.isFinite(p.current)||p.blocked||p.interruption||p.strip_anchor||p.strip_scenarios||p.tablet_context||!(k>0)||
     !effectiveModelFill(last,events)||effectiveModelFill(last,events)!==fillAtTime(events,SpaTime.input(now)))
   return stop('Finish the soak and check FC. A current, supported FC forecast is needed.');
  const before=events.find(e=>e.id===anchor.event_id);
+ // A follow-up test dismisses the notice, but cannot make an unusually
+ // large soak comparable to normal use for treatment purposes.
+ if(!recovery&&!watch){
+  const atEnd=heavySoakWatch(events,end,effectiveModelFill(last,events));
+  if(atEnd?.single&&atEnd.id===last.id)watch=atEnd;
+ }
+ if((watch||recovery)&&(!before||anchor.t<end||now-anchor.t>15*60000||anchor.t>now||
+    p.points.length!==1||before.fc_ppm<=0||before.fc_ppm>=Math.min(10,limits.upper)||
+    isStripParameter(before,'fc_ppm')||before.cc_ppm>.5||['left_open','blown_open'].includes(before.cover_condition)))
+  return stop((watch?'Heavy use. ':'Avoid soaking. ')+'Log a fresh post-soak FC test using the drop kit and check water quality before planning.');
+ if(recovery&&(fit.pairs?.at(-1)?.to!==before.id||fit.pairs.at(-1).end!==anchor.t||
+    !Number.isFinite(anchor.excessK)||p.current<FC_EXTRA.minResidual))
+  return stop('Avoid soaking. A fresh, qualifying recovery interval is needed.');
  if(!before||before.condition_conflicts?.length||before.historical||!Number.isFinite(before.fc_ppm)||isStripParameter(before,'fc_ppm')||before.fc_ppm<=0||now-anchor.t>6*hour||
     p.points.some(x=>x.v<=0)||tabletOverlap(events,anchor.t,now,effectiveModelFill(last,events)).length||
-    events.some(e=>modelTime(e)!=null&&modelTime(e)>=modelTime(last)&&modelTime(e)<=now&&
+    events.some(e=>modelTime(e)!=null&&modelTime(e)>=(recovery?anchor.t:modelTime(last))&&modelTime(e)<=now&&
       (e.type==='chemical_addition'||e.type==='water_change'||e.type==='water_top_off'||isExposure(e))))
   return stop('Check FC after mixing. No repeat dose suggested for this soak.');
- if(!Number.isFinite(next)||next<=now||next>Math.min(now+24*hour,p.supported_until??p.horizon??now,p.forecast_stop??Infinity))
+ if(!Number.isFinite(next)||next<=now||next>Math.min(now+24*hour,p.supported_until??p.horizon??now)||next>=(p.forecast_stop??Infinity))
   return stop('Choose a future test within the supported forecast and the next 24 hours.');
  const upper=Math.min(10,limits.upper),lower=Math.max(3,limits.lower);
+ if(!Number.isFinite(lower)||!Number.isFinite(upper)||lower>=upper)return stop('Check the FC target limits.');
  if(!Number.isFinite(residual)||residual<lower||residual>=upper)return stop('Choose a residual of at least '+lower+' ppm and below '+upper+' ppm.');
  if(p.current>=upper||p.current<lower&&now-anchor.t>15*60000)return stop('Retest FC now before planning a dose.');
- const fit=p.soakFit?.adaptive;
- if(!fit?.ready||!p.delayed?.ready||!p.delayedSoaks?.some(s=>s.end===end)||!fit.checks||fit.mae>1)
+ const learned=p.soakFit?.adaptive;
+ if(watch){
+  // Do not extrapolate a solo fit to a party or a cluster of soaks.
+  const similar=new Set((p.delayed?.pairs??[]).filter(r=>r.soak_end<modelTime(last)&&
+   r.showered===last.showered&&r.load>=watch.rolling*.5&&r.load<=watch.rolling*2).map(r=>r.soak_id));
+  if(similar.size<3)return stop(heavySoakMessage(watch)+' Not enough comparable heavy soaks for a dose.');
+ }
+ if(!recovery&&(!learned?.ready||!p.delayed?.ready||!p.delayedSoaks?.some(s=>s.end===end)||!learned.checks||!(learned.mae<=1)))
   return stop('Need more comparable soaks and post-soak checks. Log an FC test within 20 minutes of finishing and another at least 15 minutes later, within three hours of the soak. Vary the timing across soaks; only undisturbed pairs qualify.');
- // The projection already books the entry loss. Only unspent tails remain.
- const hours=(next-now)/hour,retained=Math.exp(-k*hours);
- const loss=delayedProjectionLoss(p,now,next,k);
- const remaining=releasedSoakDemand(p,now,next);
- const rise=Math.max(0,(residual+loss)/retained-p.current);
- const volume=fillVolume(events,last.timestamp);
+ // Insert a hypothetical rise at the current instant, not the test time.
+ // The same chart kernel accounts for delayed loss and taper exactly once.
+ const base={t:now,k,...(recovery?{excessK:recoverySegment(p,anchor,now).excess}:{})};
+ const forecast=(v,t)=>fcChartValue(p,{...base,v},t);
+ const limit='A single dose would exceed the FC limit. Test sooner and reassess.';
+ let lo=p.current,hi=upper;
+ if(!(forecast(hi,next)>=residual))return stop(limit);
+ if(forecast(lo,next)>=residual)hi=lo;
+ else for(let i=0;i<42;i++){
+  const mid=(lo+hi)/2;
+  if(forecast(mid,next)>=residual)hi=mid;else lo=mid;
+ }
+ const rise=hi-p.current;
+ const volume=fillVolume(events,before.timestamp);
  if(profile?.family!=='hypochlorite'||!(volume>0))return stop('Select a liquid chlorine product with a known strength.');
  const nominal=profileFcGrams(profile,1,'fl oz')*1000/(volume*3.78541);
  if(!(nominal>0))return stop('Check the bleach concentration and density.');
- const group=bleachDosePpm({product:profile.name,product_profile:profile,amount:1,unit:'fl oz',timestamp:last.timestamp},events)?.group;
+ const group=bleachDosePpm({product:profile.name,product_profile:profile,amount:1,unit:'fl oz',timestamp:before.timestamp},events)?.group;
  const pairs=bleachCalibration(events.filter(e=>isCondition(e)||effectiveModelFill(e,events)===effectiveModelFill(last,events)),p.model).get(group)??[];
  const response=nominal*(pairs.length>=3?median(pairs.map(d=>d.ratio)):1);
  const oz=Math.ceil(rise/response*100-1e-8)/100,peak=p.current+oz*response;
- if(!Number.isFinite(oz)||oz<0||p.current+oz*Math.max(response,nominal)>upper||rise>upper-lower)
-  return stop('A single dose would exceed the FC limit. Test sooner and reassess.');
- return {oz,peak,reserve:fcReserveAt(p,next,limits.lower),remaining,expected:peak*retained-loss,background:peak*(1-retained)+loss-remaining,current:p.current};
+ const maxRise=oz*Math.max(response,nominal);
+ if(!Number.isFinite(oz)||oz<0||!(response>0)||maxRise>upper-lower||
+    Math.max(p.current,watch||recovery?before.fc_ppm:0)+maxRise>upper)return stop(limit);
+ const expected=forecast(peak,next);
+ if(!Number.isFinite(expected)||expected+1e-7<residual)return stop(limit);
+ const split=recovery?partitionFcLoss(p,now,next,peak,t=>forecast(peak,t)):null;
+ if(recovery&&!split)return stop('Test FC again before planning recovery.');
+ const remaining=split?.ppm??releasedSoakDemand(p,now,next);
+ return {oz,peak,reserve:fcReserveAt(p,next,limits.lower),remaining,excess:remaining,expected,
+  background:peak-remaining-expected,current:p.current,recovery:!!recovery,heavy:!!watch};
 }
 function renderBatherPanel(panel,events,p,now){
  if(guestPage()||!events.some(e=>e.type==='soak'))return;
@@ -51,14 +90,16 @@ function renderBatherPanel(panel,events,p,now){
   if(!card.open||card.querySelector('input'))return;
   const fit=batherCalibration(events,now),box=card.querySelector('div');
   const fmt=x=>Number.isFinite(x)?x.toFixed(2):'—';
-  box.innerHTML='<p><strong>'+(fit.n?'≈'+fmt(fit.rate)+' ppm FC / bather-hour':'Learning your demand')+'</strong>'+
+  const evidence=p?.recovery?.fit?'<p><strong>'+esc(recoveryEvidence(p.recovery))+'</strong></p>':
+    '<p><strong>'+(fit.n?'≈'+fmt(fit.rate)+' ppm FC / bather-hour':'Learning your demand')+'</strong>'+
     (fit.n?' · ≈'+fmt(fit.ounces)+' fl oz of 7.5% bleach per bather-hour at 395 gal':'')+'</p>'+
-    '<small>'+fit.n+' intervals · '+fit.confidence+' evidence · '+fit.censored+' depleted · '+(fit.excluded.length-fit.censored)+' excluded</small>'+
+    '<small>'+fit.n+' intervals · '+fit.confidence+' evidence · '+fit.censored+' depleted · '+(fit.excluded.length-fit.censored)+' excluded</small>';
+  box.innerHTML=evidence+(p?.recovery?.fit?'<details><summary>How it’s calculated</summary><p>The forecast uses recent FC tests and logged doses. Extra loss tapers toward normal. The calculation includes that loss once, through your next test. '+esc(recoveryFeedbackText(p.recovery.fit.feedback))+'</p></details>':
     '<details><summary>How it’s calculated</summary><p>Measured FC + estimated additions − ending FC − modeled background. Without a learned delayed response, losses are attributed at entry. Standard deviation: '+fmt(fit.sd)+' ppm/bather-hour. Forward checks: '+fit.checks+' · mean absolute error '+fmt(fit.mae)+' ppm FC.</p>'+
     '<p>'+esc(fit.effects.length?'Possible differences: '+fit.effects.map(x=>x.key+' '+x.levels.map((v,i)=>(x.split==null?v:(v?'> ':'≤ ')+x.split)+': '+fmt(x.rates[i])).join(' vs ')+' ppm/bather-hour').join('; ')+'. Not causal.':'No reliable subgroup differences yet.')+'</p>'+
     fit.rows.slice(-4).reverse().map(r=>'<p>'+esc(SpaTime.input(r.start))+' · '+fmt(r.batherHours)+' bather-h · measured '+fmt(r.before)+' → '+fmt(r.after)+' ppm · added ≈'+fmt(r.additions)+' · background ≈'+fmt(r.background)+' · bathers ≈'+fmt(r.demand)+'</p>').join('')+
-    [...new Set(fit.excluded.map(x=>x.reason))].map(reason=>'<small>'+esc(reason)+' · '+fit.excluded.filter(x=>x.reason===reason).length+'</small><br>').join('')+'</details>'+
-    '<label>Next FC test (Mountain time)<input type="datetime-local"></label><label>Residual at test (ppm)<input type="number" step="0.1" inputmode="decimal" value="'+Number($('targetFc').value)+'"></label>'+
+    [...new Set(fit.excluded.map(x=>x.reason))].map(reason=>'<small>'+esc(reason)+' · '+fit.excluded.filter(x=>x.reason===reason).length+'</small><br>').join('')+'</details>')+
+    '<label>Next FC test (Mountain time)<input type="datetime-local"></label><label>Target FC at that test (ppm)<input type="number" step="0.1" inputmode="decimal" value="'+Number($('targetFc').value)+'"></label>'+
     '<button type="button" class="secondary">Check one dose</button><p role="status"></p>';
   const [clock,target]=box.querySelectorAll('input'),output=box.querySelector('[role=status]');
   box.oninput=()=>{output.textContent='';};
@@ -68,8 +109,14 @@ function renderBatherPanel(panel,events,p,now){
    const plan=postSoakPlan(current,fc,time,next,num(target.value),limits,product);
    const reserve=next>time&&next-time<=86400000&&!fc?.loadWatch?fcReserveAt(fc,next,limits.lower):null;
    const margin=reserve==null?'':' Without another dose: ≈'+fmt(Math.abs(reserve))+' ppm '+(reserve<0?'below':'above')+' the lower target at test.';
-   output.textContent=(plan.reason??((plan.oz?'One dose of '+product.name+': ≈'+fmt(plan.oz)+' fl oz · '+fmt(plan.oz*2)+' tbsp · '+(plan.oz/8).toFixed(3)+' cup.':'No additional bleach projected.')+
-    ' FC now ≈'+fmt(plan.current)+' → after mixing ≈'+fmt(plan.peak)+' ppm. Until test: bathers ≈'+fmt(plan.remaining)+' + background ≈'+fmt(plan.background)+' ppm. At test ≈'+fmt(plan.expected)+' ppm. Estimates only; follow the label and verify FC before use.'))+margin;
+   if(plan.reason){output.textContent=plan.reason;return;}
+   const dose=plan.oz?'One dose of '+product.name+': ≈'+fmt(plan.oz)+' fl oz · '+fmt(plan.oz*2)+' tbsp · '+(plan.oz/8).toFixed(3)+' cup.':'No additional bleach projected.';
+   const caution=plan.recovery?'Cloudy water · Avoid soaking. Check FC, CC, pH and filtration.':plan.heavy?'Heavy use · Recheck FC after mixing.':'';
+   output.style.whiteSpace='pre-line';
+   output.textContent=[caution,dose,
+    'FC now ≈'+fmt(plan.current)+' → after mixing ≈'+fmt(plan.peak)+' → next test ≈'+fmt(plan.expected)+' ppm.',
+    'Extra loss ≈'+fmt(plan.excess)+' ppm + normal loss ≈'+fmt(plan.background)+' ppm. Both included.',
+    margin.trim(),'Follow the label. Verify FC after mixing and before use.'].filter(Boolean).join('\n');
   };
  };
 }

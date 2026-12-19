@@ -42,6 +42,35 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    assert.ok(await page.locator('#waterInsights').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
    await page.screenshot({path:path.join(root,'artifacts',engine+'-insights.png')});
    assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),JSON.stringify(rows));
+   await page.locator('[data-tab="chemistry"]').tap();
+   const clock=await page.evaluate(()=>{
+    const time=Date.now(),hour=3600000;
+    const entry=(hours,type,data)=>({id:'recovery-browser-'+hours,fill_cycle_id:'f',timestamp:SpaTime.input(time-hours*hour),type,...data});
+    const sample=(hours,fc_ppm,water_appearance)=>entry(hours,'chemistry',{fc_ppm,water_appearance});
+    write([entry(39,'water_change',{full:true,new_fill_cycle_id:'f',gallons:395,starting_cya_ppm:30}),
+     sample(38,8),sample(26,4),sample(14,2),entry(13,'soak',{duration_minutes:60,bathers:3,showered:false}),
+     sample(8,8,'cloudy'),sample(4,5),sample(0,3)]);
+    render();return SpaTime.input(time+3*hour);
+   });
+   const saved=await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2'));
+   if(!await panel.evaluate(n=>n.open))await panel.locator('summary').first().tap();
+   await panel.locator('input').first().fill(clock);
+   await panel.locator('input').last().fill('5');
+   await panel.locator('button').tap();
+   const recovery=await panel.locator('[role=status]').innerText();
+   assert.match(await panel.innerText(),/2 recent FC intervals/);
+   assert.match(await panel.textContent(),/1 replay check.*extra loss rate/i);
+   assert.match(recovery,/Avoid soaking/);
+   assert.match(recovery,/Extra loss ≈/);
+   assert.match(recovery,/fl oz/);
+   assert.ok(await panel.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+   await panel.locator('[role=status]').scrollIntoViewIfNeeded();
+   await page.screenshot({path:path.join(root,'artifacts',engine+'-recovery-plan.png')});
+   await panel.locator('input').last().fill('9');
+   assert.equal(await panel.locator('[role=status]').textContent(),'');
+   await panel.locator('button').tap();
+   assert.match(await panel.locator('[role=status]').innerText(),/limit/);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),saved);
    assert.deepEqual(errors,[]);
    console.log('PASS '+engine+' calibrated post-soak calculator, no automatic dose');
   }finally{await browser.close();}

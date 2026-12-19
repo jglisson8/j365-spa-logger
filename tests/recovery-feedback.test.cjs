@@ -1,0 +1,44 @@
+const assert=require('node:assert/strict'),{c,run,element}=require('./app-harness.cjs')();
+element('fcMinimum').value='3';
+const hr=3600000,t=Date.parse('2026-12-01T08:00Z');
+const row=(h,type,fields)=>({id:type+h,timestamp:new Date(t+h*hr).toISOString(),type,fill_cycle_id:'f',...fields});
+const test=(h,fc_ppm,extra)=>row(h,'chemistry',{fc_ppm,...extra});
+const base=[row(-1,'water_change',{full:true,new_fill_cycle_id:'f',starting_cya_ppm:30,gallons:395}),
+ test(0,8),test(12,4),test(24,2),test(26,8,{water_appearance:'cloudy'}),test(32,3)];
+const project=(rows,h=38)=>{c.rows=rows;c.now=t+h*hr;return run('fcProjection(rows,now)')};
+const before=project(base),original=JSON.stringify(base);
+const feedback=(e,extra=[])=>project([...base,...extra,e]).recovery.fit?.feedback;
+const fast=feedback(test(38,.6)),slow=feedback(test(38,1.99));
+assert.equal(fast?.count,1);
+assert.ok(fast.factor>1&&fast.factor<=1.041);
+assert.ok(slow.factor<1&&slow.factor>=.959);
+assert.equal(fast.rows[0].predicted,before.current);
+assert.equal(fast.rows[0].predicted,slow.rows[0].predicted);
+c.early=fast;
+assert.match(run('recoveryFeedbackText(early)'),/1 replay check.*extra loss rate/i);
+assert.ok(Math.abs(fast.mae-Math.abs(before.current-.6))<1e-8);
+assert.equal(JSON.stringify(base),original);
+assert.equal(project([...base,test(38,.6)],37).current,project(base,37).current);
+const dose=row(33,'chemical_addition',{product:'7.5% bleach',amount:2,unit:'fl oz'});
+const dosed=feedback(test(38,2),[dose]);
+assert.equal(dosed.count,1);
+assert.equal(dosed.rows[0].predicted,project([...base,dose]).current);
+assert.ok(dosed.rows[0].predicted>before.current);
+assert.ok(dosed.factor<fast.factor);
+assert.ok(!feedback(test(38,2),[{...dose,estimated:true}])?.count);
+assert.ok(!feedback(test(38,2),[{...dose,source_test_id:'chemistry38'}])?.count);
+for(const e of [test(38,0),test(38,.6,{measurement_method:'test_strip'}),test(38,.6,{condition_conflicts:['uv']})])
+ assert.ok(!feedback(e)?.count);
+for(const e of [row(33,'water_top_off',{gallons:3}),row(33,'soak',{bathers:1,duration_minutes:15,showered:true})])
+ assert.ok(!feedback(test(38,1),[e])?.count);
+const saved=test(38,.6);c.sample=saved;c.rows=base;
+saved.forecast_review=run('automaticForecastReview(sample,rows)');
+const frozen=JSON.stringify(saved);
+const faint=project([...base,saved,test(42,.3)],42);
+assert.equal(faint.recovery.fit.feedback.count,1,'A change smaller than the FC measurement resolution is not a new vote');
+const next=project([...base,saved,{...dose,id:'dose39',timestamp:row(39,'note',{}).timestamp},test(45,1.2)],45);
+assert.equal(JSON.stringify(saved),frozen);
+assert.equal(next.recovery.fit.feedback.count,2);
+assert.equal(next.model.intervals.length,before.model.intervals.length);
+assert.ok(!project([...base,saved,test(39,3,{water_appearance:'clear'})],40).recovery);
+console.log('PASS: recovery replay, independent observations, dose timing, shrinkage, exclusions and immutable history');

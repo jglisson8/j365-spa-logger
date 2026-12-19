@@ -116,19 +116,25 @@ function projectedExcessDemand(p,now){
  const end=now+result.hours*3600000;
  if(end>=(p.forecast_stop??Infinity)||!Number.isFinite(p.horizon))return result;
  result.extended=end>(p.supported_until??p.horizon);
- const ordinary=fit?.normalK??p.points.at(-1).k;
- if(!(ordinary>0)||!fit&&!p.delayed?.ready)return result;
+ if(!fit&&!p.delayed?.ready)return result;
+ const split=partitionFcLoss(p,now,end,p.current,t=>chartProjectionValue(p,t));
+ return split?{...result,...split,priorEpisodes:fit?.priorEpisodes??0}:{...result,limited:true};
+}
+function partitionFcLoss(p,now,end,startFc,valueAt){
+ const ordinary=p.model?.recoveryFit?.normalK??p.points.at(-1).k;
+ if(!(ordinary>0)||!(end>now))return null;
  // Integrate background k * FC(t) on the actual curve. Subtracting two
  // endpoints alone would miss background avoided as the residual falls.
- let prev=p.current,background=0;
- for(let i=1;i<=48;i++){
-  const v=chartProjectionValue(p,now+i*900000);
-  if(!Number.isFinite(v)||v<FC_EXTRA.minResidual)return {...result,limited:true};
-  background+=ordinary*(prev+v)*.125;
+ const steps=Math.ceil((end-now)/900000),dt=(end-now)/steps;
+ let prev=startFc,background=0;
+ for(let i=1;i<=steps;i++){
+  const v=valueAt(now+i*dt);
+  if(!Number.isFinite(v)||v<FC_EXTRA.minResidual)return null;
+  background+=ordinary*(prev+v)*dt/7200000;
   prev=v;
  }
- const ppm=Math.max(0,p.current-prev-background);
- return {...result,ppm,background,atEnd:prev,priorEpisodes:fit?.priorEpisodes??0};
+ const ppm=Math.max(0,startFc-prev-background);
+ return {ppm,background:startFc-prev-ppm,atEnd:prev};
 }
 function excessDemandText(p){
  const d=p?.excessDemand;
@@ -169,7 +175,7 @@ function fcRecoveryBetween(events,a,b){
 }
 // Temporary scenario, not a calibration row. Anchor recency to the measurement
 // (not the display clock) so refreshing cannot make FC jump back up.
-function recoveryDecayFit(events,latest,following,now,model,collectOnly=false){
+function recoveryDecayFit(events,latest,following,now,model,collectOnly=false,learn=true){
  const fill=effectiveModelFill(latest,events),episode=waterRecovery(events,now,fill),at=modelTime(latest),hour=3600000;
  if(episode?.appearance!=='cloudy'||episode.awaitingFc||at<episode.since||
     isStripParameter(latest,'fc_ppm')||latest.condition_conflicts?.length||
@@ -200,7 +206,8 @@ function recoveryDecayFit(events,latest,following,now,model,collectOnly=false){
   const activity=events.filter(e=>fcDisturbance(e,start,end)&&
    (isExposure(e)||aerationSessionStart(e)||modelTime(e)==null||timelineOrder(e,a)>0&&timelineOrder(e,b)<0));
   const doses=activity.filter(e=>!isFcBalancingAddition(e));
-  if(doses.some(e=>!bleach(e)))continue;
+  if(doses.some(e=>!bleach(e)||e.estimated||e.approximate||e.amount_estimated||
+     [e.source_test_id,e.test_before_dose_id,e.calculation?.acid_response_correction?.test_id].includes(b.id)))continue;
   const row=supplementalDecay(events,a,b,doses,activity);
   if(row)pairs.push({from:a.id,to:b.id,k:row.k,mid:(start+end)/2,end,weight:row.weight});
  }
@@ -224,8 +231,39 @@ function recoveryDecayFit(events,latest,following,now,model,collectOnly=false){
   if(available&&positive)active+=(t-previous)/hour;
   previous=t;available=positive;
  }
- const k=model.k+(Math.min(4*model.k,rate)-model.k)*Math.exp(-taper.lambda*active);
- return {count:pairs.length,pairs,k,normalK:model.k,...taper};
+ const feedback=learn?recoveryFeedback(events,pairs,samples):null;
+ const excess=Math.min(3*model.k,(rate-model.k)*(feedback?.factor??1));
+ const k=model.k+excess*Math.exp(-taper.lambda*active);
+ return {count:pairs.length,pairs,k,normalK:model.k,...taper,feedback};
+}
+// Compare the uncorrected taper and ordinary decay on the same prefix.
+// Keep this independent of saved reviews (not available to guests) and
+// of earlier feedback so repeated renders cannot compound a correction.
+function recoveryFeedback(events,pairs,samples){
+ const rows=[];
+ let weighted=0,total=0,absolute=0;
+ for(const pair of pairs.slice(1)){
+  const b=samples.find(e=>e.id===pair.to);
+  const prefix=correctedReviewPrefix(events,b);
+  const projected=fcProjectionCore(prefix,pair.end,{learnRecovery:false});
+  const fit=projected.model?.recoveryFit;
+  if(!fit||fit.priorEpisodes||projected.points?.[0]?.event_id!==pair.from||
+     projected.blocked||projected.interruption||projected.forecast_stop!=null||
+     !Number.isFinite(projected.current)||projected.current<FC_EXTRA.minResidual||
+     projected.points.some(x=>x.v<FC_EXTRA.minResidual))continue;
+  const normal=fcProjectionCore(prefix,pair.end,{useRecovery:false});
+  const predicted=projected.current,signal=normal.current-predicted;
+  if(normal.points?.[0]?.event_id!==pair.from||normal.blocked||normal.interruption||
+     !Number.isFinite(normal.current)||!(signal>=FC_UNCERTAINTY.measurement_ppm))continue;
+  const error=predicted-b.fc_ppm;
+  // Positive FC error means loss was underestimated. Limit each vote to
+  // ±20% of excess only; four neutral interval weights stabilize sparse data.
+  weighted+=pair.weight*Math.max(-.2,Math.min(.2,error/signal));
+  total+=pair.weight;
+  absolute+=Math.abs(error);
+  rows.push({from:pair.from,to:pair.to,predicted,observed:b.fc_ppm,normal:normal.current});
+ }
+ return {rows,count:rows.length,mae:rows.length?absolute/rows.length:null,factor:1+weighted/(4+total)};
 }
 // A load flag alone never changes decay. Borrow only the first eligible
 // interval of each previous cloudy episode, including slow responses.
@@ -349,6 +387,12 @@ function applyRecoveryCurve(p,fit,now,minimum){
  }
  p.status='Water recovery: excess FC loss tapers toward normal. Test FC to confirm.';
  return p;
+}
+function recoveryFeedbackText(f){
+ if(!f?.count)return '';
+ const change=(f.factor-1)*100;
+ return f.count+' replay check'+(f.count===1?'':'s')+' · '+f.mae.toFixed(2)+' ppm average miss before adjustment. '+
+  'Extra loss rate adjustment: '+(change>0?'+':'')+change.toFixed(1)+'%. Normal decay is unchanged.';
 }
 function recoveryEvidence(r){
  if(r.fit.priorEpisodes)return 'Early recovery · '+r.fit.priorEpisodes+' similar earlier episode'+(r.fit.priorEpisodes===1?'':'s');
