@@ -12,7 +12,7 @@ function savedFcReview(c,events){
     c.pendingSanitizer||c.aerationActive||c.fcTestHigh||actionRange(f,c.limits.fc_ppm)!=='low'||
     isStripParameter(sample,'fc_ppm')||sample.historical||sample.fc_ppm!==f.value||
     effectiveModelFill(sample,events)!==c.fill||tabletContext(events,c.now)?.active||
-    c.recovery||c.facts.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))return null;
+    c.recovery||c.loadWatch||c.facts.cc_ppm?.value>.5||['cloudy','discolored','foamy'].includes(c.appearance))return null;
  const at=modelTime(sample);
  if(!Number.isFinite(at)||at>c.now||c.now-at>3600000)return null;
  const target=num($('targetFc').value),product=productForRole('bleach');
@@ -22,6 +22,15 @@ function savedFcReview(c,events){
 }
 
 function focusNextSteps(cards,c,ph,ta){
+ if(c.loadWatch&&!c.recovery&&!cards.some(x=>x.id==='fc-high'||x.id==='water-quality')){
+  const prior=cards.find(x=>x.id==='fc-unknown'||x.id==='fc-low');
+  if(prior)cards.splice(cards.indexOf(prior),1);
+  cards.push({id:'fc-load',priority:prior?.priority??4,title:c.loadWatch.depletion?'Check FC after mixing':prior?.id==='fc-low'?'Check low FC after heavy use':'Check FC after heavy use',focus:'fc',
+   reason:heavySoakMessage(c.loadWatch),
+   steps:[c.pendingSanitizer?'Let the dose mix, then test FC. Recheck later for delayed demand.':
+    'FC may fall faster than forecast. Test after the soak and recheck later.',
+    'Check water clarity. Use a measurement, not the forecast, before adjusting.']});
+ }
  const f=c.facts,measured=k=>f[k]?.kind==='sample'&&!f[k].changed?.length;
  const needPh=!measured('ph'),needTa=!measured('ta_ppm')&&f.ta_ppm.kind!=='carried';
  for(const card of cards){

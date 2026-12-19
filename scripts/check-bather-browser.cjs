@@ -29,6 +29,7 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await panel.locator('button').tap();
    const message=await panel.locator('[role=status]').textContent();
    assert.match(message,/fl oz/,message);
+   assert.match(message,/Without another dose: ≈[\d.]+ ppm (above|below) the lower target/,message);
    await panel.scrollIntoViewIfNeeded();
    await page.screenshot({path:path.join(root,'artifacts',engine+'-bather.png')});
    await page.locator('[data-tab="trends"]').tap();

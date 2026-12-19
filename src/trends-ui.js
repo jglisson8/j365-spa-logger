@@ -11,10 +11,10 @@ function decorateTrendPlot(card,svg,meta,expanded){
     svg.insertAdjacentHTML('beforeend','<line data-now-line="" x1="'+x+'" x2="'+x+'" y1="'+g.top+'" y2="'+g.bottom+'" stroke="#e0f8ff" stroke-width="1.4" stroke-dasharray="4 3" pointer-events="none" vector-effect="non-scaling-stroke"/>');
     svg.insertAdjacentHTML('beforeend','<text data-now-label="" x="'+x+'" y="'+(expanded?g.top+g.font:g.top-5*g.scale)+'" text-anchor="middle" fill="#eefaff" font-size="'+g.font+'" stroke="#101c23" stroke-width="4" paint-order="stroke" pointer-events="none">Now</text>');
   }
-  if(key==='fc_ppm'&&p?.recovery){
+  if(key==='fc_ppm'&&(p?.recovery||(p?.loadWatch||p?.depletionWatch)&&start<=now&&now<=end)){
     const warning=document.createElement('small');warning.className='water-recovery';
-    const comparison=start<=now&&now<=end&&recoveryTrendLabel(p);
-    warning.textContent=comparison?comparison+' · Less reliable':'Water recovery · FC forecast less reliable';
+    const comparison=p.recovery&&start<=now&&now<=end&&recoveryTrendLabel(p);
+    warning.textContent=p.depletionWatch?'Soak demand uncertain · Check FC':p.loadWatch||p.recovery?.loadWatch?'Heavy use · FC may drop faster than forecast':comparison?comparison+' · Less reliable':'Water recovery · FC forecast less reliable';
     svg.before(warning);
   }
   if(expanded&&outlookView&&p){

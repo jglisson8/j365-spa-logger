@@ -50,7 +50,7 @@ function dashboardForecast(p,key,fact,times,now){
  return {cells:values.map(v=>v?.text??'—'),extended:timing.extended||values.some(v=>v?.extended),
   direction:!first||first.range||conditional?'':change>0?'↗':change<0?'↘':'→',
   timing:timing.text,detail:timing.detail,
-  note:!first?'':p.tablet_context?.active?(key==='fc_ppm'?'Tablet release excluded':'Tablet acidity excluded'):conditional?'Conditional':p.historical_prior?'Historical rate':''};
+  note:!first?'':p.demandBalance?'Check FC after mixing':p.tablet_context?.active?(key==='fc_ppm'?'Tablet release excluded':'Tablet acidity excluded'):conditional?'Conditional':p.historical_prior?'Historical rate':''};
 }
 function dashboardTestLabel(e){
  const fields=[['FC','fc_ppm'],['pH','ph'],['TA','ta_ppm'],['CH','ch_ppm'],['CYA','cya_ppm'],['CC','cc_ppm'],['Temp','temperature_f']];

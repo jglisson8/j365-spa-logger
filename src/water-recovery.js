@@ -1,3 +1,114 @@
+// Atypical use is a retest prompt, not an appearance observation or a rate.
+// Compare each session with earlier habits only. Prior fills can inform
+// typical use, but only a session on this fill can trigger the prompt.
+function heavySoakWatch(events,now,fill){
+ const hour=3600000;
+ if(!fill)return null;
+ const sessions=events.filter(e=>e.type==='soak'&&!e.historical&&Number.isInteger(e.bathers)&&e.bathers>0&&
+  Number.isFinite(e.duration_minutes)&&e.duration_minutes>0&&Number.isFinite(modelTime(e))&&modelTime(e)<=now).sort(timelineOrder);
+ const load=e=>e.bathers*e.duration_minutes;
+ for(let i=sessions.length-1;i>=0;i--){
+  const e=sessions[i],start=modelTime(e),end=start+e.duration_minutes*60000;
+  if(now-end>48*hour||effectiveModelFill(e,events)!==fill)continue;
+  // Heuristic guardrails, not a statistical significance test. A median
+  // and median absolute deviation resist a single extreme weekend.
+  function baseline(before){
+   const prior=sessions.slice(Math.max(0,before-30),before).filter(x=>modelTime(x)<start).map(load);
+   const typical=prior.length?median(prior):null,weight=Math.min(1,prior.length/20);
+   const personal=typical==null?60:Math.max(60,3*typical,typical+3*1.4826*median(prior.map(v=>Math.abs(v-typical))));
+   return {typical,threshold:Math.min(180,60+weight*(personal-60))};
+  }
+  const {typical,threshold}=baseline(i);
+  let rolling=load(e);
+  let j=i-1;
+  for(;j>=0&&modelTime(sessions[j])>start-24*hour;j--){
+   if(effectiveModelFill(sessions[j],events)===fill)rolling+=load(sessions[j]);
+  }
+  const rollingLimit=Math.min(240,2*baseline(j+1).threshold);
+  // A routine session at the ceiling isn't an anomaly by itself.
+  const single=load(e)>=threshold&&load(e)>(typical??0);
+  if(!single&&rolling<rollingLimit)continue;
+  // An immediate mixing check cannot observe the whole delayed-demand window.
+  if(events.some(x=>x.type==='chemistry'&&!x.historical&&Number.isFinite(x.fc_ppm)&&
+    modelTime(x)>=end+3*hour&&modelTime(x)<=now&&effectiveModelFill(x,events)===fill))continue;
+  return {id:e.id,minutes:load(e),typical,threshold,end,rolling,rollingLimit,single};
+ }
+ return null;
+}
+// Undiscounted demand released in a window. Unlike delayedProjectionLoss,
+// unmet demand has not been chlorine in the water and cannot decay as FC.
+function releasedSoakDemand(p,from,to){
+ if(!p.delayed?.ready||to<=from)return 0;
+ return p.delayedSoaks.reduce((sum,s)=>{
+  const start=Math.max(from,s.end);
+  if(start>=to)return sum;
+  const f=selectDelayedFit(p.delayed,s.showered),tau=f.tau*3600000;
+  return sum+s.load*f.rate*Math.exp(-(start-s.end)/tau)*(-Math.expm1(-(to-start)/tau));
+ },0);
+}
+function fcReserveAt(p,time,lower){
+ if(!Number.isFinite(time)||!Number.isFinite(lower)||!Number.isFinite(p?.current)||p.blocked||p.loadWatch||
+    p.demandBalance||p.tablet_context||p.recovery||p.strip_scenarios||time>(p.supported_until??p.horizon))return null;
+ const fc=chartProjectionValue(p,time);
+ return Number.isFinite(fc)?fc-lower:null;
+}
+// Replay only the interval since the latest measured anchor. Carry forward
+// unpaid demand once, not the full soak, and never turn it into a dose.
+function reconcileSoakDemand(p,events,fill,now){
+ if(!fill||!p.points?.length||p.tablet_context||p.strip_scenarios||p.interruption||p.blocked)return;
+ const first=p.points[0];
+ if(first.v===0){
+  const prior=events.filter(e=>!e.historical&&(e.type==='soak'||e.type==='chemistry'&&e.fc_ppm>0)&&
+   Number.isFinite(modelTime(e))&&modelTime(e)<first.t&&effectiveModelFill(e,events)===fill).sort(timelineOrder).at(-1);
+  if(prior?.type==='soak')p.demandBalance={censored:true,outstanding:null,id:prior.id};
+ }
+ if(!Number.isFinite(p.current)||!p.model||!p.soakFit||(!p.points.some(x=>x.jump_kind==='soak')&&!p.delayed?.ready))return;
+ const replay=[first];
+ let outstanding=0,paid=0,id=null;
+ for(let i=1;i<=p.points.length;i++){
+  const a=replay.at(-1),b=p.points[i],end=b?.t??now;
+  let v=fcChartValue(p,a,end);
+  if(v===0&&releasedSoakDemand(p,a.t,end)>0){
+   // Find the instant sanitizer runs out. Only later release goes unpaid.
+   let lo=a.t,hi=end;
+   for(let j=0;j<42;j++){
+    const mid=(lo+hi)/2;
+    if(fcChartValue(p,a,mid)>0)lo=mid;else hi=mid;
+   }
+   const missing=releasedSoakDemand(p,hi,end);
+   if(missing>1e-8){outstanding+=missing;id??=a.event_id??first.event_id;}
+  }
+  if(!b)break;
+  if(b.jump_kind==='soak'){
+   const e=events.find(e=>e.id===b.event_id);
+   if(!e)return;
+   const demand=soakDemand(p.soakFit,e.bathers,e.duration_minutes,e.showered);
+   if(demand>v){outstanding+=demand-v;id=e.id;}
+   v=Math.max(0,v-demand);
+  }else if(b.jump_kind==='dose'){
+   const used=Math.min(outstanding,Math.max(0,b.jump_delta));
+   paid+=used;outstanding-=used;v+=b.jump_delta-used;
+  }else if(b.jump_kind){
+   if(id){p.demandBalance={censored:true,outstanding:null,id};return;}
+   v=b.v;
+  }
+  replay.push(id?{...b,v}:b);
+ }
+ if(!id)return;
+ // A fitted recovery curve already includes excess loss. Do not stack
+ // an unverified shortfall onto that measured response.
+ if(p.model.recoveryFit){
+  p.demandBalance={id,censored:true,outstanding:null,recoveryModeled:true};
+  return;
+ }
+ if(!p.demandBalance)p.demandBalance={id,outstanding,paid,censored:false};
+ p.points=replay;p.value=replay.at(-1).v;
+ p.current=fcChartValue(p,replay.at(-1),now);
+}
+function heavySoakMessage(w){
+ if(w.depletion)return 'FC may be depleted. Remaining soak demand is uncertain. Check FC after mixing before adding more.';
+ return 'Heavy use: '+(w.single===false?w.rolling+' bather-min in 24 h':w.minutes+' bather-min'+(w.typical==null?'':' vs '+w.typical+' usual'))+'. FC may drop faster than forecast. Check FC again before use.';
+}
 // Derive from active records on each replay. A missing observation is not clear.
 // A recovery sample can start a new pair, but cannot validate the preceding gap.
 function waterRecovery(events,end,fill,start=end){
@@ -203,6 +314,9 @@ function recoveryAccuracyDetail(n){
  return n===1?'1 check · absolute miss':'Average absolute miss · '+n+' checks';
 }
 function recoveryMessage(r){
- return r.awaitingFc?'Water reported clear. Test FC to re-establish the baseline.':
-  (r.fit?recoveryEvidence(r)+' · ':'')+'FC forecast less reliable · '+(r.appearance==='other'?'unusual water appearance':r.appearance+' water')+'. Avoid soaking. Check FC, CC, pH and filtration; log Clear and retest FC once resolved.';
+ const load=r.loadWatch?'Heavy use · '+(r.loadWatch.single===false?r.loadWatch.rolling+' bather-min in 24 h':r.loadWatch.minutes+' bather-min')+'. ':'';
+ return load+(r.awaitingFc?'Water reported clear. Test FC to re-establish the baseline.':
+  (r.fit?recoveryEvidence(r)+' · ':'')+(r.appearance==='cloudy'&&!r.fit?'FC forecast less reliable · Chlorine may drop faster in cloudy water.':
+   'FC forecast less reliable · '+(r.appearance==='other'?'unusual water appearance':r.appearance+' water')+'.')+
+   ' Avoid soaking. Check FC, CC, pH and filtration; log Clear and retest FC once resolved.');
 }

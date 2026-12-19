@@ -2,6 +2,8 @@
 function postSoakPlan(events,p,now,next,residual,limits,profile){
  const stop=reason=>({reason}),hour=3600000;
  if(p?.recovery)return stop(recoveryMessage(p.recovery));
+ if(p?.loadWatch)return stop(heavySoakMessage(p.loadWatch));
+ if(p?.demandBalance)return stop(p.status);
  const last=events.filter(e=>e.type==='soak'&&modelTime(e)!=null&&modelTime(e)<=now).sort(timelineOrder).at(-1);
  const end=last&&modelTime(last)+last.duration_minutes*60000;
  const anchor=p?.points?.[0],k=p?.points?.at(-1)?.k??p?.model?.k;
@@ -26,10 +28,7 @@ function postSoakPlan(events,p,now,next,residual,limits,profile){
  // The projection already books the entry loss. Only unspent tails remain.
  const hours=(next-now)/hour,retained=Math.exp(-k*hours);
  const loss=delayedProjectionLoss(p,now,next,k);
- const remaining=p.delayedSoaks.reduce((sum,s)=>{
-  const f=selectDelayedFit(p.delayed,s.showered);
-  return sum+s.load*f.rate*Math.exp(-(now-s.end)/hour/f.tau)*(1-Math.exp(-hours/f.tau));
- },0);
+ const remaining=releasedSoakDemand(p,now,next);
  const rise=Math.max(0,(residual+loss)/retained-p.current);
  const volume=fillVolume(events,last.timestamp);
  if(profile?.family!=='hypochlorite'||!(volume>0))return stop('Select a liquid chlorine product with a known strength.');
@@ -41,7 +40,7 @@ function postSoakPlan(events,p,now,next,residual,limits,profile){
  const oz=Math.ceil(rise/response*100-1e-8)/100,peak=p.current+oz*response;
  if(!Number.isFinite(oz)||oz<0||p.current+oz*Math.max(response,nominal)>upper||rise>upper-lower)
   return stop('A single dose would exceed the FC limit. Test sooner and reassess.');
- return {oz,peak,remaining,expected:peak*retained-loss,background:peak*(1-retained)+loss-remaining,current:p.current};
+ return {oz,peak,reserve:fcReserveAt(p,next,limits.lower),remaining,expected:peak*retained-loss,background:peak*(1-retained)+loss-remaining,current:p.current};
 }
 function renderBatherPanel(panel,events,p,now){
  if(guestPage()||!events.some(e=>e.type==='soak'))return;
@@ -65,9 +64,12 @@ function renderBatherPanel(panel,events,p,now){
   box.oninput=()=>{output.textContent='';};
   box.querySelector('button').onclick=()=>{
    const time=Date.now(),current=activeEvents().filter(e=>modelTime(e)==null||modelTime(e)<=time),fc=fcProjection(current,time),product=productForRole('bleach');
-   const plan=postSoakPlan(current,fc,time,SpaTime.parse(clock.value),num(target.value),chartBounds('fc_ppm'),product);
-   output.textContent=plan.reason??((plan.oz?'One dose of '+product.name+': ≈'+fmt(plan.oz)+' fl oz · '+fmt(plan.oz*2)+' tbsp · '+(plan.oz/8).toFixed(3)+' cup.':'No additional bleach projected.')+
-    ' FC now ≈'+fmt(plan.current)+' → after mixing ≈'+fmt(plan.peak)+' ppm. Until test: bathers ≈'+fmt(plan.remaining)+' + background ≈'+fmt(plan.background)+' ppm. At test ≈'+fmt(plan.expected)+' ppm. Estimates only; follow the label and verify FC before use.');
+   const next=SpaTime.parse(clock.value),limits=chartBounds('fc_ppm');
+   const plan=postSoakPlan(current,fc,time,next,num(target.value),limits,product);
+   const reserve=next>time&&next-time<=86400000&&!fc?.loadWatch?fcReserveAt(fc,next,limits.lower):null;
+   const margin=reserve==null?'':' Without another dose: ≈'+fmt(Math.abs(reserve))+' ppm '+(reserve<0?'below':'above')+' the lower target at test.';
+   output.textContent=(plan.reason??((plan.oz?'One dose of '+product.name+': ≈'+fmt(plan.oz)+' fl oz · '+fmt(plan.oz*2)+' tbsp · '+(plan.oz/8).toFixed(3)+' cup.':'No additional bleach projected.')+
+    ' FC now ≈'+fmt(plan.current)+' → after mixing ≈'+fmt(plan.peak)+' ppm. Until test: bathers ≈'+fmt(plan.remaining)+' + background ≈'+fmt(plan.background)+' ppm. At test ≈'+fmt(plan.expected)+' ppm. Estimates only; follow the label and verify FC before use.'))+margin;
   };
  };
 }
