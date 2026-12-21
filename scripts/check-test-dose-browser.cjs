@@ -49,8 +49,16 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    assert.ok(await page.locator('.dose-origin').isVisible());
    await page.locator('#calculatedDoseConfirm [data-common-dose]').nth(1).tap();
    assert.equal(await page.locator('#calculatedActualAmount').inputValue(),String(1/3));
+   const preview=page.locator('#bleachDraftPreview');
+   await page.waitForFunction(()=>document.getElementById('bleachDraftPreview')?.textContent.includes('+4.0 ppm'),null,{timeout:2000});
    assert.equal(await page.locator('#actualDoseAdded').isChecked(),false);
    await page.locator('#calculatedActualAmount').fill('.5');await page.locator('#calculatedActualUnit').selectOption('cup');
+   await page.waitForFunction(()=>document.getElementById('bleachDraftPreview')?.textContent.includes('+6.0 ppm'),null,{timeout:2000});
+   assert.match(await preview.innerText(),/Theoretical/);
+   await page.locator('#calculatedAddedAt').fill('2026-11-19T10:00');
+   assert.equal(await preview.innerText(),'');
+   await page.locator('#calculatedAddedAt').fill(await page.evaluate(()=>localNow()));
+   await page.waitForFunction(()=>document.getElementById('bleachDraftPreview')?.textContent.includes('+6.0 ppm'),null,{timeout:2000});
    try{await page.locator('#actualDoseAdded').tap();assert.equal(await page.locator('#actualDoseAdded').isChecked(),true);}catch(error){console.error('Checkbox hit-test state',await page.evaluate(()=>{const e=document.getElementById('actualDoseAdded'),r=e.getBoundingClientRect();return {rect:{x:r.x,y:r.y,width:r.width,height:r.height},scroll:scrollY,viewport:{w:innerWidth,h:innerHeight,offset:visualViewport?.offsetTop},active:document.activeElement?.id,hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.tagName,body:document.body.className}}));await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-entry-checkbox-failure.png')});throw error;}if(await page.locator('#mobileInputDone').isVisible())await page.locator('#mobileInputDone').tap();
    assert.equal(await save.textContent(),'Save test + dose');assert.equal(await page.evaluate(()=>read().length),1,'Calculation/confirmation alone cannot record');
    await page.locator('#calculatedDoseConfirm').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-entry-test-dose.png')});

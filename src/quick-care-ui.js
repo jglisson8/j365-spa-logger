@@ -68,8 +68,64 @@ function draftDoseEffect(row,events){
   }
   return '';
 }
+// Preview one proposed addition at its own timestamp, never as a saved
+// measurement. A product yield alone is not evidence of a residual.
+function bleachDraftForecast(events,sample,dose){
+  const start=modelTime(sample),at=modelTime(dose);
+  if(!Number.isFinite(start)||!Number.isFinite(at)||at<start||at>Date.now()||
+     !(dose.amount>0&&dose.amount<=100000)||dose.product_profile?.family!=='hypochlorite')return '';
+  const fill=fillAtTime(events,dose.timestamp);
+  if(fill!==fillAtTime(events,sample.timestamp))return '';
+  const addition={...dose,type:'chemical_addition',fill_cycle_id:fill,id:'preview-bleach-dose'};
+  const delta=bleachDosePpm(addition,events)?.ppm;
+  if(!Number.isFinite(delta))return '';
+  const yieldOnly='Theoretical FC +'+delta.toFixed(1)+' ppm · not a residual';
+  if(!fill||!Number.isFinite(sample.fc_ppm)||sample.fc_ppm<0||sample.fc_ppm>100||
+     at-start>3600000||sample.historical||isStripParameter(sample,'fc_ppm')||
+     events.some(e=>fcDisturbance(e,start,at)||e.type==='chemistry'&&e.id!==sample.id&&
+       Number.isFinite(e.fc_ppm)&&modelTime(e)>=start&&modelTime(e)<=at))return yieldOnly;
+  const rows=events.filter(e=>modelTime(e)==null||modelTime(e)<=at);
+  if(!sample.id)rows.push({...sample,type:'chemistry',fill_cycle_id:fill,id:'preview-bleach-test'});
+  rows.push(addition);
+  const p=fcProjection(rows.sort(timelineOrder),at);
+  const point=p?.points?.at(-1);
+  if(!Number.isFinite(p?.current)||p.blocked||p.interruption||p.recovery||p.loadWatch||
+     p.tablet_context||p.demandBalance||p.forecast_kind==='conditional'||point?.event_id!==addition.id||
+     p.points[0].event_id!==(sample.id||'preview-bleach-test'))return yieldOnly;
+  const label=point.kind==='calibrated_dose_estimate'?'Calibrated':'Theoretical';
+  return label+' FC ≈'+p.current.toFixed(1)+' ppm after dose · not measured';
+}
+function bindBleachPreview(panel,profile,source){
+  const output=document.createElement('div');
+  output.id='bleachDraftPreview';output.className='dose-effect';output.setAttribute('role','status');
+  $('calculatedAddedAt').after(output);
+  let timer;
+  const update=()=>{
+    clearTimeout(timer);
+    output.textContent='';
+    timer=setTimeout(()=>{
+      if(!output.isConnected||$('doses').children.length)return;
+      const events=activeEvents();
+      const sample=source?events.find(e=>e.id===source.id):
+        {timestamp:timestamp($('chemistryForm')),fc_ppm:$('fc').disabled?null:num($('fc').value)};
+      if(!sample||!Number.isFinite(sample.fc_ppm))return;
+      output.textContent=bleachDraftForecast(events,sample,{
+        ...productIdentity(productChoice(profile),profile),timestamp:$('calculatedAddedAt').value,
+        amount:num($('calculatedActualAmount').value),unit:$('calculatedActualUnit').value
+      });
+    },150);
+  };
+  panel.refreshBleachPreview=update;
+  update();
+}
 function setupQuickCareUi(){
   if(typeof document==='undefined'||!document.querySelector||!$('chemistryForm'))return;
+  for(const name of ['input','change'])$('chemistryForm').addEventListener(name,e=>{
+    if(e.target.matches('#fc,#testSourceMode,#measurement-date,#measurement-time,#calculatedActualAmount,#calculatedActualUnit,#calculatedAddedAt'))
+      $('calculatedDoseConfirm')?.refreshBleachPreview?.();
+  });
+  new MutationObserver(()=>$('calculatedDoseConfirm')?.refreshBleachPreview?.())
+    .observe($('doses'),{childList:true});
   // Keep the native numeric input authoritative; show the exact fraction only
   // while it isn't being edited. Never round a decimal into a different dose.
   function bindAmount(host,amount,unit){
@@ -179,6 +235,7 @@ function setupQuickCareUi(){
     const existing=$('calculatedActualAmount'),result=confirmDose(product,...args);
     if(!existing&&$('calculatedActualAmount')){
       const panel=$('calculatedDoseConfirm');panel._shortcutProfile=profileForChoice(product);
+      if(!guestPage()&&panel._shortcutProfile?.family==='hypochlorite')bindBleachPreview(panel,panel._shortcutProfile,args[2]);
       const original=document.createElement('p');original.className='dose-origin';
       original.textContent='Suggested ≈'+doseShortcutLabel(args[0],args[1]);panel.querySelector('strong').after(original);
     }
