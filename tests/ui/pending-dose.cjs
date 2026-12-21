@@ -12,7 +12,10 @@ submit();assert.match(alerts.at(-1),/dose is awaiting confirmation/);assert.equa
 const input=$('calculatedActualAmount');w.eval('calculate()');assert.equal($('calculatedActualAmount'),input);assert.equal(input.value,'0.333');assert.equal($('calculatedAddedAt').value,'2026-10-21T00:00');assert.equal($('calculatedActualUnit').value,'cup');
 // Opening another calculation cannot overwrite or unit-convert a pending dose.
 open('Leisure Time Spa Down',3,'tsp');assert.match(alerts.at(-1),/Finish the dose already/);assert.equal($('calculatedActualAmount'),input);assert.equal(input.value,'0.333');assert.equal($('calculatedActualUnit').value,'cup');
-$('confirmActualDose').click();assert.equal(snapshot(),before,'Confirmation only stages, never saves');submit();let saved=JSON.parse(snapshot());assert.equal(saved.filter(e=>e.type==='chemistry').length,1);assert.equal(saved.filter(e=>e.type==='chemical_addition').length,1);const bleach=saved.find(e=>e.type==='chemical_addition');assert.equal(bleach.amount,.333);assert.equal(bleach.unit,'cup');assert.equal(bleach.timestamp,'2026-10-21T00:00');assert.equal(bleach.calculation.suggested_amount,2.7);assert.equal($('calculatedActualAmount'),null);
+$('confirmActualDose').click();assert.equal(snapshot(),before,'Confirmation only stages, never saves');
+const stagedDate=$('doses').querySelector('.doseDate');assert.equal(stagedDate.value,'2026-10-21');
+stagedDate.value='2026-10-20';submit();assert.equal(snapshot(),before);assert.match(alerts.at(-1),/after the test/);
+stagedDate.value='2026-10-21';submit();let saved=JSON.parse(snapshot());assert.equal(saved.filter(e=>e.type==='chemistry').length,1);assert.equal(saved.filter(e=>e.type==='chemical_addition').length,1);const bleach=saved.find(e=>e.type==='chemical_addition');assert.equal(bleach.amount,.333);assert.equal(bleach.unit,'cup');assert.equal(bleach.timestamp,'2026-10-21T00:00');assert.equal(bleach.calculation.suggested_amount,2.7);assert.equal($('calculatedActualAmount'),null);
 // Cancel is the explicit path for saving just the test. Acid/baking use the
 // same safeguard, including an existing manual row that must not save early.
 for(const product of ['Leisure Time Spa Down','Baking soda']){

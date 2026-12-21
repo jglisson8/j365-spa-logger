@@ -20,14 +20,25 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    assert.equal(await page.locator('#chemistryForm').isVisible(),false,'Overview has no empty form or Save bar');
    await page.locator('#quickLogDose').tap();await page.evaluate(()=>document.getElementById('quickLogDose').click());assert.equal(await page.locator('#doses .dose-row').count(),1);assert.equal(await page.locator('#doses [data-dose-role="bleach"]').evaluate(el=>el===document.activeElement),true,'First-time dose opens on product buttons without a keypad');
    assert.equal(await page.locator('#entryMeasurements').isVisible(),false,'Dose only opens directly to actual addition controls');
+   const clock=async(date,time)=>{
+    const d=await date.boundingBox(),t=await time.boundingBox();
+    assert.ok(d&&t&&d.x+d.width<=t.x&&t.x+t.width<=393&&Math.abs(d.y-t.y)<2,'Date and time visible side by side');
+   };
+   await clock(page.locator('#doses .doseDate'),page.locator('#doses .doseTime'));
+   await page.locator('#doses .doseDate').fill('2026-11-19');
+   await page.locator('#doses .doseTime').fill('22:15');
    for(const field of ['.product','.unit'])assert.ok((await page.locator('#doses '+field).boundingBox()).height>=44,'Native dose selectors retain phone-sized touch targets');
    await page.locator('#doses .amount').fill('.333');await page.locator('#doses .unit').selectOption('cup');
    if(await page.locator('#mobileInputDone').isVisible())await page.locator('#mobileInputDone').tap();
    await page.locator('#doses .dose-row').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-entry-dose-only.png')});
    const save=page.locator('#chemistryForm button[type="submit"]');assert.equal(await save.textContent(),'Save dose');await save.tap();
    assert.equal(await page.evaluate(()=>read().filter(e=>e.type==='chemical_addition').length),1);assert.equal(await page.evaluate(()=>read().filter(e=>e.type==='chemistry').length),0);
+   assert.equal(await page.evaluate(()=>read()[0].timestamp),'2026-11-19T22:15');
    assert.equal(await page.locator('#chemistryForm').isVisible(),false);
    await page.locator('#startWaterTest').tap();const firstField=await page.locator('#fc').boundingBox();assert.ok(firstField.y>0&&firstField.y+firstField.height<600,'Test fields are immediately visible on a phone');
+   await clock(page.locator('#measurement-date'),page.locator('#measurement-time'));
+   assert.equal(await page.locator('#measurement-date').inputValue(),'2026-11-20');
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-measurement-date.png')});
    await page.locator('#fc').fill('1.8');await page.locator('#closeWaterEntry').tap();assert.equal(await page.locator('#fc').inputValue(),'1.8');assert.equal(await page.locator('#waterEntryResume').isVisible(),true);
    await page.locator('#waterEntryResume').tap();await page.goBack();await page.waitForFunction(()=>document.getElementById('chemistryForm').hidden);assert.equal(await page.locator('#fc').inputValue(),'1.8','Native Back retains unsaved readings');await page.locator('#waterEntryResume').tap();
    await page.locator('#useBleach').scrollIntoViewIfNeeded();

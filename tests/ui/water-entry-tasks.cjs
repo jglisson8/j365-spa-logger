@@ -11,6 +11,30 @@ $('quickLogDose').click();assert.equal(form.hidden,false);assert.equal($('entryM
 let saved=JSON.parse(w.localStorage.getItem('j365_spa_events_v2'));assert.equal(saved.filter(e=>e.type==='chemistry').length,1);assert.equal(saved.filter(e=>e.type==='chemical_addition').length,1);assert.equal(form.hidden,true,'Successful Save returns to overview');
 $('quickLogDose').click();assert.equal($('entryMeasurements').hidden,true,'Clean dose-only entry does not require readings');const dose=$('doses').lastElementChild;dose.querySelector('.amount').value='.5';dose.querySelector('.unit').value='tbsp';submit();saved=JSON.parse(w.localStorage.getItem('j365_spa_events_v2'));assert.equal(saved.filter(e=>e.type==='chemistry').length,1);assert.equal(saved.filter(e=>e.type==='chemical_addition').length,2);assert.equal(form.hidden,true);
 $('startWaterTest').click();input('fc','1.8');run("confirmCalculatedDose('7.5% liquid bleach',2.7,'fl oz')");input('calculatedActualAmount','.333');$('calculatedActualUnit').value='cup';$('actualDoseAdded').checked=true;submit();saved=JSON.parse(w.localStorage.getItem('j365_spa_events_v2'));assert.equal(saved.filter(e=>e.type==='chemical_addition').at(-1).amount,.333);assert.equal(form.hidden,true);assert.equal($('waterEntryResume').hidden,true);
+// Backdate a missed dose without opening optional details or inventing a test.
+$('quickLogDose').click();
+const missed=$('doses').lastElementChild;
+assert.ok(missed.querySelector('.doseDate'),'Each dose has its own date picker');
+assert.equal(missed.querySelector('.doseDate').closest('details:not([open])'),null);
+const edit=(el,value)=>{el.value=value;el.dispatchEvent(new w.Event('input',{bubbles:true}));};
+edit(missed.querySelector('.doseDate'),'2026-10-31');
+edit(missed.querySelector('.doseTime'),'23:55');
+edit(missed.querySelector('.amount'),'.5');
+$('closeWaterEntry').click();$('waterEntryResume').click();
+assert.equal(missed.querySelector('.doseDate').value,'2026-10-31');
+submit();
+const latest=()=>JSON.parse(w.localStorage.getItem('j365_spa_events_v2'));
+assert.deepEqual(latest().filter(e=>e.timestamp==='2026-10-31T23:55').map(e=>e.type),['chemical_addition']);
+$('startWaterTest').click();
+assert.equal(form.querySelector('.date').closest('details'),null);
+edit(form.querySelector('.date'),'2026-11-01');edit(form.querySelector('.time'),'23:50');input('fc','3');
+$('addDose').click();
+const combined=$('doses').lastElementChild;
+assert.equal(combined.querySelector('.doseDate').value,'2026-11-01');
+edit(combined.querySelector('.doseDate'),'2026-11-02');
+edit(combined.querySelector('.doseTime'),'00:05');edit(combined.querySelector('.amount'),'1');
+submit();
+assert.deepEqual(latest().filter(e=>e.timestamp.startsWith('2026-11-')).map(e=>e.timestamp).sort(),['2026-11-01T23:50','2026-11-02T00:05']);
 // Validation failures do not close the task or clear the actual-dose entry.
 $('startWaterTest').click();input('acidDrops','2');input('ph','');assert.throws(()=>form.onsubmit({preventDefault(){},currentTarget:form}),/measured pH/);assert.equal(form.hidden,false);assert.equal($('acidDrops').value,'2');
 dom.window.close();console.log('PASS: focused test/dose tasks, no idle Save, draft-preserving Back/Resume, no hidden measurements, single combined save and validation retention');

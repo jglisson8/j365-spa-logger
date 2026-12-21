@@ -4,7 +4,7 @@ function setupWaterEntryTasks(){
   if(typeof document==='undefined'||!document.querySelector||guestPage())return;
   const form=$('chemistryForm'),tab=$('tab-chemistry');if(!form||$('waterEntryHeader'))return;
   let mode=null,overviewScroll=0,resumeProduct=false,navigating=false;
-  const untouchedRows=new WeakMap(),rowState=row=>JSON.stringify(['.product','.amount','.unit','.doseTime'].map(selector=>row.querySelector(selector).value).concat(row.dataset.doseDate??null));
+  const untouchedRows=new WeakMap(),rowState=row=>JSON.stringify(['.product','.amount','.unit','.doseDate','.doseTime'].map(selector=>row.querySelector(selector).value));
   const header=document.createElement('header');header.id='waterEntryHeader';header.hidden=true;header.innerHTML='<button type="button" class="secondary" id="closeWaterEntry">‹ Back</button><h2 id="waterEntryTitle">Test water</h2>';
   form.before(header);
   const actions=document.createElement('section');actions.id='waterEntryActions';actions.innerHTML='<div class="water-task-actions"><button type="button" id="startWaterTest" class="primary">Test water</button></div><button type="button" class="secondary" id="waterEntryResume" hidden>Resume entry</button>';
@@ -27,8 +27,18 @@ function setupWaterEntryTasks(){
   calcs.querySelector('summary').textContent='Dose targets';calcs.before(baking);calcs.classList.add('entry-targets');
   baking.querySelector('summary').textContent='Raise TA · baking soda';
   $('entryReview').hidden=true; // Inputs + footer already show what is being saved.
-  const context=$('idleConfirmed').closest('details'),more=[...form.children].find(e=>e.tagName==='DETAILS'&&e.querySelector('summary')?.textContent.includes('conditions and date'));
-  if(more){context.querySelector('summary').textContent='Advanced test context';more.append(context);}
+  const context=$('idleConfirmed').closest('details'),clock=form.querySelector('.date').closest('.two'),more=clock.closest('details');
+  if(more){
+    more.querySelector('summary').textContent='More details — conditions and notes';
+    context.querySelector('summary').textContent='Advanced test context';more.append(context);
+  }
+  clock.classList.add('entry-clock');
+  for(const [key,label] of [['date','Test date'],['time','Test time']]){
+    const field=clock.querySelector('.'+key);
+    field.id='measurement-'+key;field.previousElementSibling.htmlFor=field.id;
+    field.previousElementSibling.textContent=label;
+  }
+  measurements.prepend(clock);
   const actualHeading=$('doses').previousElementSibling;
   const dirty=()=>!!$('calculatedActualAmount')||!!$('doses').children.length||appWorkflowState.signature(form)!==appWorkflowState.baselines.get(form)||appWorkflowState.dateDirty.has(form)&&appWorkflowState.dates(form)!==appWorkflowState.dateBaselines.get(form);
   const hasReadings=()=>Object.keys(calculatorMeasurements()).length>0;
@@ -131,6 +141,10 @@ body.water-entry-open .save-bar{bottom:calc(8px + env(safe-area-inset-bottom));w
 #chemistryForm .actual-dose-card .two input{height:44px}
 #chemistryForm .actual-dose-card .two>div{min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
 #chemistryForm .actual-dose-card .two label{font-size:12px}
+#chemistryForm #entryMeasurements>.entry-clock,#chemistryForm .actual-dose-card .entry-clock{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:10px;margin-bottom:12px}
+#chemistryForm .entry-clock>div{min-width:0}
+#chemistryForm .entry-clock label{display:block;width:100%;font-size:13px}
+#chemistryForm .entry-clock input{display:block;min-width:0;width:100%;height:44px;padding:6px;margin:5px 0 0;font-size:16px}
 #chemistryForm .actual-dose-card .actual-dose-check{margin:4px 0}
 #chemistryForm .actual-dose-card .actual-dose-check input{width:22px;height:22px}
 #doseEntrySection{border:0;margin:14px 0;padding:0}#doseEntrySection>summary,#entryReview{display:none!important}#entrySuggestionHeading{font-size:16px;margin:10px 0}#doseEntrySection>.help{display:none}

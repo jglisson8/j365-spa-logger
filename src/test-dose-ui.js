@@ -1,5 +1,16 @@
 // Owner entry presentation only. Existing calculators, frozen product snapshots,
 // actual-dose validation, one-save pipeline and Undo remain authoritative.
+function validCalculatedDoseTime(addedAt,ts,source){
+  const instant=entryTime(addedAt);
+  if(!addedAt||!Number.isFinite(instant)||instant<(source?modelTime(source):entryTime(ts))){
+    alert('The addition time must be at or after the test time.');return false;
+  }
+  if(instant>Date.now()){alert('Only log completed additions, not a future dose.');return false;}
+  if(fillAt(addedAt)!==(source?effectiveModelFill(source,activeEvents()):fillAt(ts))){
+    alert('This test belongs to a different fill. Enter a current-fill test first.');return false;
+  }
+  return true;
+}
 function setupTestDoseUi(){
   if(typeof document==='undefined'||!document.querySelector)return;
   const form=$('chemistryForm'),section=$('recommendations')?.closest('details');
@@ -99,6 +110,12 @@ function setupTestDoseUi(){
   const originalSubmit=form.onsubmit;
   form.onsubmit=function(e){
     e.preventDefault();
+    // A staged calculator dose can be backdated after initial confirmation.
+    for(const row of $('doses').querySelectorAll('[data-calculation]')){
+      const source=row.dataset.sourceTest&&activeEvents().find(x=>x.id===row.dataset.sourceTest);
+      const addedAt=row.querySelector('.doseDate').value+'T'+row.querySelector('.doseTime').value;
+      if(!validCalculatedDoseTime(addedAt,JSON.parse(row.dataset.calculation).measurement_timestamp,source))return;
+    }
     if($('calculatedActualAmount')&&$('actualDoseAdded')?.checked){
       $('confirmActualDose').click();
       if($('calculatedActualAmount'))return; // Validation failed; retain draft.

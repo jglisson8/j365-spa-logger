@@ -52,7 +52,7 @@ function draftDoseEffect(row,events){
   let profile;
   try{profile=JSON.parse(row.dataset.productProfile||'null');}catch{return '';}
   if(!profile)return '';
-  const date=row.dataset.doseDate||$('chemistryForm').querySelector('.date').value;
+  const date=row.querySelector('.doseDate').value;
   const timestamp=date+'T'+row.querySelector('.doseTime').value;
   if(!Number.isFinite(SpaTime.parse(timestamp)))return '';
   const dose={type:'chemical_addition',timestamp,amount,unit:row.querySelector('.unit').value,
@@ -202,7 +202,7 @@ function setupQuickCareUi(){
   `;document.head.append(portions);
   $('chemistryForm').addEventListener('change',e=>{if(e.target.matches('.product'))refresh();});
   const updateEffect=e=>{
-    if(!e.target.matches('.amount,.unit,.doseTime,.date'))return;
+    if(!e.target.matches('.amount,.unit,.doseTime,.doseDate,.date'))return;
     const row=e.target.closest('.dose-row'),rows=row?[row]:[...$('doses').children];
     if(!rows.length)return;
     const events=activeEvents();
