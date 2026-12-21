@@ -126,6 +126,33 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await page.locator(effect).scrollIntoViewIfNeeded();
    await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-staged-bleach.png')});
    assert.equal(await page.evaluate(()=>JSON.stringify(read())),baseline);
+   await page.reload();
+   await page.evaluate(()=>{
+    write([{id:'acid-fill',type:'water_change',full:true,new_fill_cycle_id:'acid',gallons:395,
+     timestamp:'2026-11-18T10:00',starting_cya_ppm:30,starting_borates_ppm:40}]);render();
+   });
+   await page.locator('#startWaterTest').tap();
+   await page.locator('#ph').selectOption('8plus');
+   await page.locator('#ta').fill('140');
+   await page.locator('#targetPh').evaluate(el=>{el.value='7.4';el.dispatchEvent(new Event('input',{bubbles:true}));});
+   await page.locator('#acidDrops').fill('7');
+   await page.locator('#useAcid').tap();
+   await page.locator('#calculatedActualUnit').selectOption('tbsp',{timeout:3000});
+   await page.locator('#calculatedActualAmount').fill('6');
+   await expectPreview('#acidDraftPreview','conditional');
+   const acidText=await page.locator('#acidDraftPreview').textContent();
+   // 1.5 tsp per 0.25 oz by weight; 95% sodium bisulfate, 395 US gal.
+   const afterTa=tsp=>Math.round(140-tsp/6*28.349523125*.95*50000/120.06/(395*3.78541));
+   assert.match(acidText,/pH 8\+ → ≈7\.[45]\d/);
+   assert.ok(acidText.includes('TA 140 → ≈'+afterTa(18)+' ppm'));
+   await page.locator('#calculatedActualUnit').selectOption('tsp');
+   await expectPreview('#acidDraftPreview','TA 140 → ≈'+afterTa(6));
+   await page.locator('#calculatedActualAmount').fill('18');
+   await expectPreview('#acidDraftPreview',acidText);
+   await page.locator('#acidDraftPreview').scrollIntoViewIfNeeded();
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-acid-preview.png')});
+   assert.equal(await page.locator('#actualDoseAdded').isChecked(),false);
+   assert.equal(await page.evaluate(()=>read().length),1);
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
    console.log('PASS '+engine+': phone dose-only/test+dose, actual checkbox, units, single Save, atomic Undo, portrait/landscape and no remote writes');
    await context.close();
