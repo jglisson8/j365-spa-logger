@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.118.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.119.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -4840,7 +4840,7 @@ function draftDoseEffect(row,events){
   const change=(key,n)=>key+' ≈'+(n<0?'−':'+')+(Math.abs(n)<.05?'<0.05':Math.abs(n).toFixed(1))+' ppm';
   if(profile.family==='hypochlorite'){
     const fc=bleachDosePpm(dose,events)?.ppm;
-    if(Number.isFinite(fc))return change('FC',fc);
+    if(Number.isFinite(fc))return change('FC',fc)+' · theoretical increase';
   }
   if(['bisulfate','bicarbonate'].includes(profile.family)){
     const ta=theoreticalTaChange(dose,events);
@@ -4879,8 +4879,14 @@ function bindBleachPreview(panel,profile,source){
   const output=document.createElement('div');
   output.id='bleachDraftPreview';output.className='dose-effect';output.setAttribute('role','status');
   $('calculatedAddedAt').after(output);
-  let timer;
-  const update=()=>{
+  let timer,lastInputs;
+  const update=(event)=>{
+    // WebKit dispatches change on blur before clicking the next control.
+    // Don't collapse the preview and move the checkbox under that tap.
+    const inputs=[$('calculatedActualAmount')?.value,$('calculatedActualUnit')?.value,
+      $('calculatedAddedAt')?.value,$('fc').value,$('fc').disabled,timestamp($('chemistryForm'))].join('|');
+    if(event?.type==='change'&&lastInputs===inputs)return;
+    lastInputs=inputs;
     clearTimeout(timer);
     output.textContent='';
     timer=setTimeout(()=>{
@@ -4900,12 +4906,45 @@ function bindBleachPreview(panel,profile,source){
 }
 function setupQuickCareUi(){
   if(typeof document==='undefined'||!document.querySelector||!$('chemistryForm'))return;
+  // Staging replaces the calculator panel with an editable row. Read the
+  // final row after its source test, product snapshot and date are attached.
+  let stagedTimer;
+  function refreshStaged(currentEvents){
+    clearTimeout(stagedTimer);
+    if(guestPage())return;
+    const rows=$('doses').children;
+    if(!rows.length)return;
+    const events=currentEvents??activeEvents();
+    for(const row of rows){
+      const effect=row.querySelector('.dose-effect');
+      if(effect)effect.textContent=draftDoseEffect(row,events);
+    }
+    const row=rows[0];
+    if(rows.length!==1||!row.dataset.calculation||$('calculatedActualAmount'))return;
+    let profile;
+    try{profile=JSON.parse(row.dataset.productProfile||'null');}catch{return;}
+    if(profile?.family!=='hypochlorite')return;
+    stagedTimer=setTimeout(()=>{
+      if(!row.isConnected||rows.length!==1||$('calculatedActualAmount'))return;
+      const sample=row.dataset.sourceTest?events.find(e=>e.id===row.dataset.sourceTest):
+        {timestamp:timestamp($('chemistryForm')),fc_ppm:$('fc').disabled?null:num($('fc').value)};
+      if(!Number.isFinite(sample?.fc_ppm))return;
+      row.querySelector('.dose-effect').textContent=bleachDraftForecast(events,sample,{
+        ...productIdentity(row.querySelector('.product').value,profile),
+        timestamp:row.querySelector('.doseDate').value+'T'+row.querySelector('.doseTime').value,
+        amount:num(row.querySelector('.amount').value),unit:row.querySelector('.unit').value
+      });
+    },150);
+  }
   for(const name of ['input','change'])$('chemistryForm').addEventListener(name,e=>{
     if(e.target.matches('#fc,#testSourceMode,#measurement-date,#measurement-time,#calculatedActualAmount,#calculatedActualUnit,#calculatedAddedAt'))
-      $('calculatedDoseConfirm')?.refreshBleachPreview?.();
+      $('calculatedDoseConfirm')?.refreshBleachPreview?.(e);
   });
-  new MutationObserver(()=>$('calculatedDoseConfirm')?.refreshBleachPreview?.())
-    .observe($('doses'),{childList:true});
+  new MutationObserver(()=>{
+    $('calculatedDoseConfirm')?.refreshBleachPreview?.();
+    refreshStaged();
+  }).observe($('doses'),{childList:true});
+  new MutationObserver(()=>refreshStaged()).observe($('recommendations'),{childList:true});
   // Keep the native numeric input authoritative; show the exact fraction only
   // while it isn't being edited. Never round a decimal into a different dose.
   function bindAmount(host,amount,unit){
@@ -4967,7 +5006,6 @@ function setupQuickCareUi(){
     }
     for(const b of group.children)b.setAttribute('aria-pressed',String(b.value===select.value));
     group.hidden=!!row.dataset.calculation;
-    row.querySelector('.dose-effect').textContent=draftDoseEffect(row,events);
   }
   const attach=(host,profile,amount,unit,events)=>{
     bindAmount(host,amount,unit);
@@ -5009,6 +5047,7 @@ function setupQuickCareUi(){
     const events=activeEvents();
     for(const row of $('doses').querySelectorAll('.dose-row')){let profile;try{profile=JSON.parse(row.dataset.productProfile||'null');}catch{}attach(row,profile,row.querySelector('.amount'),row.querySelector('.unit'),events);}
     const input=$('calculatedActualAmount');if(input){const panel=input.closest('#calculatedDoseConfirm');attach(panel,panel._shortcutProfile,input,$('calculatedActualUnit'),events);}
+    refreshStaged(events);
   };
   const add=addDose;addDose=function(...args){const result=add(...args);refresh();return result;};
   const confirmDose=confirmCalculatedDose;confirmCalculatedDose=function(product,...args){
@@ -5039,14 +5078,7 @@ function setupQuickCareUi(){
   `;document.head.append(portions);
   $('chemistryForm').addEventListener('change',e=>{if(e.target.matches('.product'))refresh();});
   const updateEffect=e=>{
-    if(!e.target.matches('.amount,.unit,.doseTime,.doseDate,.date'))return;
-    const row=e.target.closest('.dose-row'),rows=row?[row]:[...$('doses').children];
-    if(!rows.length)return;
-    const events=activeEvents();
-    for(const r of rows){
-      const effect=r.querySelector('.dose-effect');
-      if(effect)effect.textContent=draftDoseEffect(r,events);
-    }
+    if(e.target.matches('.amount,.unit,.doseTime,.doseDate,.date,.time,#fc,#testSourceMode'))refreshStaged();
   };
   for(const type of ['input','change'])$('chemistryForm').addEventListener(type,updateEffect);
   const renderBefore=render;render=function(...args){const result=renderBefore(...args);refresh();return result;};
@@ -5429,7 +5461,7 @@ function setupWaterEntryTasks(){
     $('waterEntryResume').hidden=!dirty();
     if($('confirmActualDose'))$('confirmActualDose').textContent='Stage for another dose';
     for(const id of ['useBleach','useAcid','useBaking'])if($(id)){
-      $(id).textContent='Use or adjust';
+      if($(id).textContent!=='Use or adjust')$(id).textContent='Use or adjust';
       $(id).hidden=pending;
     }
   };

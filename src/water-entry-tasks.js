@@ -59,7 +59,7 @@ function setupWaterEntryTasks(){
     $('waterEntryResume').hidden=!dirty();
     if($('confirmActualDose'))$('confirmActualDose').textContent='Stage for another dose';
     for(const id of ['useBleach','useAcid','useBaking'])if($(id)){
-      $(id).textContent='Use or adjust';
+      if($(id).textContent!=='Use or adjust')$(id).textContent='Use or adjust';
       $(id).hidden=pending;
     }
   };

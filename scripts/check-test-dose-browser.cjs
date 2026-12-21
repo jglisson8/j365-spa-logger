@@ -84,6 +84,48 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await page.setViewportSize({width:852,height:393});await page.locator('#quickLogDose').tap();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal overflow in landscape');
    await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-entry-landscape.png')});
+   await page.setViewportSize({width:393,height:852});
+   await page.reload();
+   const baseline=await page.evaluate(()=>{
+    const rows=[{id:'fill',type:'water_change',full:true,new_fill_cycle_id:'cal',timestamp:'2026-11-01T00:00'}];
+    const test=(timestamp,fc_ppm)=>rows.push({id:'fc-'+rows.length,type:'chemistry',fill_cycle_id:'cal',timestamp,fc_ppm});
+    for(const [h,v] of [['01',4],['03',2],['05',1]])test('2026-11-02T'+h+':00',v);
+    for(const day of ['03','06','09']){
+     const date='2026-11-'+day;
+     test(date+'T10:00',1);
+     rows.push({id:'dose-'+day,type:'chemical_addition',fill_cycle_id:'cal',timestamp:date+'T10:00',product:'7.5% liquid bleach',amount:1,unit:'fl oz'});
+     test(date+'T11:00',(1+1.49*.8)*Math.SQRT1_2);
+    }
+    write(rows);render();return JSON.stringify(read());
+   });
+   await page.locator('#startWaterTest').tap();
+   await page.locator('#fc').fill('2');
+   await page.locator('#useBleach').scrollIntoViewIfNeeded();
+   await page.locator('#useBleach').tap();
+   await page.locator('#calculatedActualUnit').selectOption('fl oz',{timeout:3000});
+   await page.locator('#calculatedActualAmount').fill('1');
+   const expectPreview=(selector,text)=>page.waitForFunction(([s,t])=>document.querySelector(s)?.textContent.includes(t),[selector,text],{timeout:2500});
+   await expectPreview('#bleachDraftPreview','Calibrated FC ≈3.2');
+   await page.locator('#actualDoseAdded').tap();
+   await page.locator('#confirmActualDose').tap({timeout:3000});
+   const effect='#doses .dose-effect';
+   await expectPreview(effect,'Calibrated FC ≈3.2');
+   await page.locator('#doses .amount').fill('2');
+   await expectPreview(effect,'Calibrated FC ≈4.4');
+   await page.locator('#doses .unit').selectOption('tbsp');
+   await expectPreview(effect,'Calibrated FC ≈3.2');
+   await page.locator('#doses .unit').selectOption('fl oz');
+   await page.locator('#doses .doseDate').fill('2026-11-19');
+   await page.waitForFunction(()=>document.querySelector('#doses .dose-effect').textContent==='',null,{timeout:2500});
+   await page.locator('#doses .doseDate').fill('2026-11-20');
+   await expectPreview(effect,'Calibrated FC ≈4.4');
+   await page.locator('#addDose').tap();
+   await expectPreview(effect,'FC ≈+');
+   await page.locator('#doses .remove').last().tap();
+   await expectPreview(effect,'Calibrated FC ≈4.4');
+   await page.locator(effect).scrollIntoViewIfNeeded();
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-staged-bleach.png')});
+   assert.equal(await page.evaluate(()=>JSON.stringify(read())),baseline);
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
    console.log('PASS '+engine+': phone dose-only/test+dose, actual checkbox, units, single Save, atomic Undo, portrait/landscape and no remote writes');
    await context.close();
