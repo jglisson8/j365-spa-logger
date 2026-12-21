@@ -81,6 +81,10 @@ function renderWaterDashboard(panel,context,actions,projections){
  if(context.recovery){
   const notice=document.createElement('p');notice.className='water-recovery';notice.setAttribute('role','status');
   notice.textContent=recoveryMessage(projections.fc_ppm?.recovery??context.recovery);actions.after(notice);
+ }else if(!context.loadWatch&&projections.fc_ppm?.waterStatus?.demand==='normal'&&
+          context.now-projections.fc_ppm.waterStatus.completedAt<=FC_EXTRA.maxHours*3600000){
+  const status=document.createElement('small');
+  status.textContent=recoveryLabels(projections.fc_ppm.waterStatus);actions.after(status);
  }
  const {now,facts}=context,events=activeEvents(),times=dashboardTimes(now);
  const rows=[];

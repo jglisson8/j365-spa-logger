@@ -23,7 +23,7 @@ function savedSoakOutlook(events,soak,p,now,limits){
  const timing=fc<=limits.lower?'At or below '+limits.lower+' ppm '+(at>now?'at finish':'now'):
   !uncertain&&Number.isFinite(crossing)&&crossing>at&&crossing<(p.forecast_stop??Infinity)?
    'Lower target ('+limits.lower+' ppm) '+forecastClock(crossing,now):'';
- const warning=p.recovery?'Water recovery · Avoid soaking until resolved.':
+ const warning=p.recovery?recoveryMessage(p.recovery):
   p.tablet_context?'Conditional · Tablet release excluded.':
   p.demandBalance?'Remaining demand uncertain after depletion.':
   p.loadWatch?'Heavy use · FC may fall faster.':

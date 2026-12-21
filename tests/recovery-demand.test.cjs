@@ -82,7 +82,7 @@ assert.ok(Math.abs(run('(()=>{const p=fcProjection(events,now);return fcChartVal
 assert.equal(project([...rows,test(42,1),test(42.25,1)],43).recovery.fit.count,2);
 assert.ok(!project([...rows,test(37,2,{measurement_method:'test_strip',measurement_sources:{fc_ppm:'test_strip'}})]).recovery?.fit);
 assert.ok(!project([...rows,{...test(34,2),id:'duplicate'}]).recovery?.fit);
-assert.ok(!project([...rows,{...test(37,undefined),water_appearance:'clear'}]).recovery?.fit);
+assert.equal(project([...rows,{...test(37,undefined),water_appearance:'clear'}]).current,at38.current);
 assert.equal(JSON.stringify(rows),original);
 for(const item of [{type:'water_top_off',gallons:5},{type:'soak',duration_minutes:15,bathers:1},{type:'chemical_addition',product:'unknown'}]){
  const x={...item,id:'extra-event',timestamp:stamp(28),fill_cycle_id:'A'};
@@ -90,6 +90,6 @@ for(const item of [{type:'water_top_off',gallons:5},{type:'soak',duration_minute
 }
 assert.ok(!project(rows.map(e=>e.id==='test-34'?test(34,0):e)).recovery?.fit);
 assert.ok(!project(rows.map(e=>e.id==='test-34'?test(34,5.6):e)).recovery?.fit);
-assert.equal(project([...rows,test(37,2,{water_appearance:'clear'})]).recovery,undefined);
+assert.equal(project([...rows,test(37,2,{water_appearance:'clear'})]).current,project([...rows,test(37,2)]).current);
 assert.ok(!project([...rows,{...fill,id:'second-fill',timestamp:stamp(36),new_fill_cycle_id:'B'},test(36,3,{fill_cycle_id:'B'})]).recovery);
 console.log('PASS: temporary recovery demand, dose timing, confounders and reset');

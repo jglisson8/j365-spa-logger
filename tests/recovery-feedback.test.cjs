@@ -40,5 +40,5 @@ const next=project([...base,saved,{...dose,id:'dose39',timestamp:row(39,'note',{
 assert.equal(JSON.stringify(saved),frozen);
 assert.equal(next.recovery.fit.feedback.count,2);
 assert.equal(next.model.intervals.length,before.model.intervals.length);
-assert.ok(!project([...base,saved,test(39,3,{water_appearance:'clear'})],40).recovery);
+assert.equal(project([...base,saved,test(39,3,{water_appearance:'clear'})],40).recovery.fit.feedback.count,1);
 console.log('PASS: recovery replay, independent observations, dose timing, shrinkage, exclusions and immutable history');

@@ -33,6 +33,8 @@ function setupUiPerformance(){
  learnBalanceEffects=uiPerformanceMemo('learnBalanceEffects',learnBalanceEffects);
  phGasFit=uiPerformanceMemo('phGasFit',phGasFit);
  batherCalibration=uiPerformanceMemo('batherCalibration',batherCalibration);
+ recoveryReference=uiPerformanceMemo('recoveryReference',recoveryReference);
+ recoveryState=uiPerformanceMemo('recoveryState',recoveryState);
  buildDecayModel=uiPerformanceMemo('buildDecayModel',buildDecayModel);
  acidDoseCalibration=uiPerformanceMemo('acidDoseCalibration',acidDoseCalibration);
  validForecastReviews=uiPerformanceMemo('validForecastReviews',validForecastReviews);

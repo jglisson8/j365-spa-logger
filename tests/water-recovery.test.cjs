@@ -5,11 +5,11 @@ const fill={type:'water_change',id:'first-fill',full:true,new_fill_cycle_id:'f',
 c.events=[fill,sample(0),sample(2),sample(3,{water_appearance:'cloudy',fc_ppm:undefined,ph:7.4}),sample(4),sample(6),sample(56),sample(57,{water_appearance:'clear',fc_ppm:undefined,ph:7.6}),sample(58),sample(60)];
 const original=JSON.stringify(c.events);
 const fit=()=>run('buildDecayModel(events,false,events.at(-1).timestamp)');
-assert.deepEqual(Array.from(fit().intervals,r=>r.a.id),['sample-0','sample-58']);
+assert.deepEqual(Array.from(fit().intervals,r=>r.a.id),['sample-0']);
 c.now=start+56*hour;
 assert.equal(run('actionContext(events,now).appearance'),'cloudy');
 assert.equal(run('waterRecovery(events,now+3600000,"f").awaitingFc'),true);
-assert.equal(run('waterRecovery(events,now+7200000,"f")'),null);
+assert.equal(run('waterRecovery(events,now+7200000,"f").appearance'),'clear');
 assert.equal(run('waterRecovery(events,now,"second")'),null);
 assert.equal(JSON.stringify(c.events),original);
 c.events=c.events.map(e=>e.water_appearance==='cloudy'?{...e,water_appearance:'foamy'}:e);

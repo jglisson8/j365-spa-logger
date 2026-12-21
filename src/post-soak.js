@@ -4,7 +4,7 @@ function postSoakPlan(events,p,now,next,residual,limits,profile){
  const recovery=p?.recovery;
  let watch=p?.loadWatch??recovery?.loadWatch;
  const fit=p?.model?.recoveryFit;
- if(recovery&&(recovery.appearance!=='cloudy'||recovery.awaitingFc||!recovery.fit||!fit||fit.priorEpisodes||
+ if(recovery&&(!recovery.tracksDemand||!['cloudy','clear'].includes(recovery.appearance)||!recovery.fit||!fit||fit.priorEpisodes||next>fit.expires||
     !(fit.count>=2)||!(fit.pairs?.length>=2)||watch))
   return stop(recoveryMessage(recovery)+' A recovery dose needs two qualifying FC intervals from this episode.');
  if(p?.demandBalance)return stop(watch?heavySoakMessage(watch):'Remaining demand is uncertain. Check FC after mixing before adding more.');
@@ -115,7 +115,7 @@ function renderBatherPanel(panel,events,p,now){
    const margin=reserve==null?'':' Without another dose: ≈'+fmt(Math.abs(reserve))+' ppm '+(reserve<0?'below':'above')+' the lower target at test.';
    if(plan.reason){output.textContent=plan.reason;return;}
    const dose=plan.oz?'One dose of '+product.name+': ≈'+fmt(plan.oz)+' fl oz · '+fmt(plan.oz*2)+' tbsp · '+(plan.oz/8).toFixed(3)+' cup.':'No additional bleach projected.';
-   const caution=plan.recovery?'Cloudy water · Avoid soaking. Check FC, CC, pH and filtration.':plan.heavy?'Heavy use · Recheck FC after mixing.':'';
+   const caution=plan.recovery?recoveryMessage(p.recovery):plan.heavy?'Heavy use · Recheck FC after mixing.':'';
    output.style.whiteSpace='pre-line';
    output.textContent=[caution,dose,
     'FC now ≈'+fmt(plan.current)+' → after mixing ≈'+fmt(plan.peak)+' → next test ≈'+fmt(plan.expected)+' ppm.',

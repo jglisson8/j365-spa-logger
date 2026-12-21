@@ -26,8 +26,10 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    assert.equal(await page.locator('#waterOutlook').count(),1);
    await page.evaluate(()=>{
     const sample=(hours,fc_ppm)=>({id:'recovery-test-'+hours,type:'chemistry',fill_cycle_id:'qa-fill',timestamp:SpaTime.input(Date.now()-hours*3600000),fc_ppm,water_appearance:'cloudy'});
-    write([...activeEvents().filter(e=>e.timestamp<"2026-11-10T13:00"),sample(3,8),sample(1,2)]);render();
+    write([...activeEvents().filter(e=>e.timestamp<"2026-11-10T13:00"),sample(3,8),{...sample(1,2),water_appearance:'clear',cc_ppm:.5}]);render();
    });
+   assert.match(await page.locator('#nextActions').innerText(),/Water appearance: Clear · Chlorine demand: Elevated/);
+   assert.doesNotMatch(await page.locator('#nextActions').innerText(),/cloudy/i);
    const demand=await page.evaluate(()=>excessDemandText(fcProjection(activeEvents(),Date.now())));
    assert.match(demand,/12 h/);
    assert.ok((await page.locator('#waterOutlook').innerText()).includes(demand));
@@ -35,6 +37,7 @@ const events=[...base.events,...[8,9].map(day=>({id:'recent-bleach-'+day,type:'c
    const recovery=page.locator('#trendCharts .water-recovery');
    await recovery.waitFor({timeout:5000});
    assert.match(await recovery.innerText(),/Recovery half-life ≈.*normal ≈/);
+   assert.match(await recovery.innerText(),/Water appearance: Clear · Chlorine demand: Elevated/);
    await page.locator('#trendCharts [data-expand-chart="fc_ppm"]').tap({timeout:5000});
    assert.equal(await page.locator('#expandedChart .water-recovery').innerText(),await recovery.innerText());
    assert.match(await page.locator('#expandedChart .trend-stats-panel').textContent(),/1 recent FC interval/);

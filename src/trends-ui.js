@@ -14,7 +14,7 @@ function decorateTrendPlot(card,svg,meta,expanded){
   if(key==='fc_ppm'&&(p?.recovery||(p?.loadWatch||p?.depletionWatch)&&start<=now&&now<=end)){
     const warning=document.createElement('small');warning.className='water-recovery';
     const comparison=p.recovery&&start<=now&&now<=end&&recoveryTrendLabel(p);
-    warning.textContent=p.depletionWatch?'Soak demand uncertain · Check FC':p.loadWatch||p.recovery?.loadWatch?'Heavy use · FC may drop faster than forecast':comparison?comparison+' · Less reliable':'Water recovery · FC forecast less reliable';
+    warning.textContent=p.depletionWatch?'Soak demand uncertain · Check FC':p.loadWatch||p.recovery?.loadWatch?'Heavy use · FC may drop faster than forecast':recoveryLabels(p.recovery)+(comparison?' · '+comparison+' · Less reliable':'');
     svg.before(warning);
   }
   if(expanded&&outlookView&&p){

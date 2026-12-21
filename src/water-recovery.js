@@ -109,6 +109,7 @@ function reconcileSoakDemand(p,events,fill,now){
 // booked and is not added to future consumption or converted into bleach.
 function projectedExcessDemand(p,now){
  const fit=p.model?.recoveryFit;
+ if(fit&&now>=fit.expires)return null;
  if(!p.demandBalance&&!p.loadWatch&&!p.recovery?.loadWatch&&!fit)return null;
  if(p.tablet_context||p.blocked||p.interruption||p.strip_scenarios||p.strip_anchor||!Number.isFinite(p.current))return null;
  const result={outstanding:p.demandBalance?.outstanding??null,ppm:null,hours:12};
@@ -148,27 +149,98 @@ function heavySoakMessage(w){
  if(w.depletion)return 'FC may be depleted. Remaining soak demand is uncertain. Check FC after mixing before adding more.';
  return 'Heavy use: '+(w.single===false?w.rolling+' bather-min in 24 h':w.minutes+' bather-min'+(w.typical==null?'':' vs '+w.typical+' usual'))+'. FC may drop faster than forecast. Check FC again before use.';
 }
-// Derive from active records on each replay. A missing observation is not clear.
-// A recovery sample can start a new pair, but cannot validate the preceding gap.
-function waterRecovery(events,end,fill,start=end){
+// Replay only information available at the requested endpoint. The last
+// confirming gap still belongs to recovery, not to idle-rate calibration.
+function recoveryPair(events,a,b,fill,maxHours){
+ const start=modelTime(a),end=modelTime(b),hours=(end-start)/3600000;
+ if(hours<2||hours>maxHours||[a,b].some(e=>e.fc_ppm<FC_EXTRA.minResidual||
+    ['left_open','blown_open'].includes(e.cover_condition))||conditionTransition(events,a,b)||
+    tabletOverlap(events,start,end,fill).length)return null;
+ if(events.some(e=>e.type==='soak'&&effectiveModelFill(e,events)===fill&&modelTime(e)<start&&
+    modelTime(e)+e.duration_minutes*60000+3*3600000>start))return null;
+ const activity=events.filter(e=>fcDisturbance(e,start,end)&&
+  (isExposure(e)||aerationSessionStart(e)||modelTime(e)==null||timelineOrder(e,a)>0&&timelineOrder(e,b)<0));
+ const doses=activity.filter(e=>!isFcBalancingAddition(e));
+ if(doses.some(e=>e.type!=='chemical_addition'||isDichlor(e)||isTabletRecord(e)||e.estimated||e.approximate||e.amount_estimated||
+    [e.source_test_id,e.test_before_dose_id,e.calculation?.acid_response_correction?.test_id].includes(b.id)))return null;
+ const row=supplementalDecay(events,a,b,doses,activity);
+ return row&&{...row,from:a.id,to:b.id,mid:(start+end)/2,end,hours};
+}
+// Freeze the comparison pool before the episode. A recovering interval must
+// never teach the reference against which its own recovery is judged.
+function recoveryReference(events,first,anchor){
+ const prefix=events.filter(e=>chartTime(e)<first||isCondition(e)&&modelTime(e)<=modelTime(anchor));
+ return fcDecayForFill(prefix,anchor,modelTime(anchor),'before',true).k;
+}
+function recoveryCheck(pair,a,b,k){
+ if(!(k>0))return null;
+ const survival=Math.exp(-k*pair.hours);
+ const added=pair.doses.reduce((sum,d)=>sum+d.ppm*Math.exp(-k*(pair.end-d.t)/3600000),0);
+ const expected=a.fc_ppm*survival+added;
+ const tolerance=Math.hypot(FC_UNCERTAINTY.measurement_ppm,FC_UNCERTAINTY.measurement_ppm*survival,
+  FC_EXTRA.doseTolerance*added);
+ const loss=a.fc_ppm+pair.doses.reduce((s,d)=>s+d.ppm,0)-expected;
+ const gap=expected-b.fc_ppm;
+ // Demand evidence, not a significance test: a nearly flat interval or
+ // dose-dominated uncertainty cannot establish a return to background.
+ return {expected,tolerance,gap,normal:loss>tolerance&&Math.abs(gap)<=tolerance};
+}
+function recoveryState(events,end,fill,start=end){
  if(!events.some(e=>e.water_appearance&&e.water_appearance!=='clear'))return null;
- const relevant=events.filter(e=>!e.historical&&(e.water_appearance||e.type==='chemistry'&&Number.isFinite(e.fc_ppm))&&
-  modelTime(e)!=null&&modelTime(e)<=end&&effectiveModelFill(e,events)===fill).sort(timelineOrder);
- let active=null,overlap=null;
+ const relevant=events.filter(e=>!e.historical&&modelTime(e)!=null&&modelTime(e)<=end&&
+  (isCondition(e)||effectiveModelFill(e,events)===fill)).sort(timelineOrder);
+ let state=null,overlap=null,a=null,lastSupport=null;
+ const hour=3600000;
  for(const e of relevant){
-  const at=modelTime(e),appearance=e.water_appearance;
-  if(appearance&&appearance!=='clear'){
-   if(!active||active.awaitingFc||appearance!==active.appearance&&appearance!=='foamy')active={appearance,since:at};
-   active.awaitingFc=false;
-  }else if(active&&at>active.since){
-   if(appearance==='clear')active.awaitingFc=true;
-   if(active.awaitingFc&&e.type==='chemistry'&&Number.isFinite(e.fc_ppm)){
-    if(at>start&&(!overlap||active.appearance!=='foamy'))overlap=active;
-    active=null;
-   }
+  const t=modelTime(e),appearance=e.water_appearance;
+  // A new visual label alone never discards chemical evidence. A new
+  // cloudy episode after intervening use can start a fresh comparison.
+  const newLoad=appearance==='cloudy'&&state?.appearance==='clear'&&
+   relevant.some(x=>x.type==='soak'&&modelTime(x)>state.clearAt&&modelTime(x)<=t);
+  if(appearance&&appearance!=='clear'&&state?.tracksDemand&&!state.completedAt&&!newLoad){
+   state.appearance=appearance;state.awaitingFc=false;
+  }else if(appearance&&appearance!=='clear'&&(!state||state.appearance==='clear'||
+     appearance!==state.appearance&&appearance!=='foamy')){
+   if(state&&t>start&&!(state.completedAt<=start)&&(state.tracksDemand||state.appearance!=='foamy'))overlap={...state};
+   state={since:t,appearance,tracksDemand:appearance==='cloudy',demand:'uncertain',matches:0,awaitingFc:false};
+   a=null;lastSupport=null;
   }
+  if(!state||state.completedAt&&state.appearance==='clear')continue;
+  if(appearance==='clear'&&t>state.since&&state.appearance!=='clear'){
+   state.appearance='clear';state.clearAt=t;state.awaitingFc=!state.completedAt;
+  }
+  if(e.type==='chemistry'&&Number.isFinite(e.fc_ppm)&&!isStripParameter(e,'fc_ppm')){
+   state.awaitingFc=false;
+   if(!state.tracksDemand&&state.appearance==='clear'&&!state.completedAt)state.completedAt=t;
+  }
+  if(!state.tracksDemand||state.completedAt)continue;
+  if(e.type==='water_change'||e.type==='water_top_off'||isCondition(e)||e.type==='soak'||
+     e.type==='chemistry'&&(e.fc_ppm<FC_EXTRA.minResidual||e.cc_ppm>.5||isStripParameter(e,'fc_ppm'))){
+   state.matches=0;state.demand='uncertain';
+   if(e.type!=='chemistry')a=null;
+  }
+  if(e.type!=='chemistry'||!Number.isFinite(e.fc_ppm))continue;
+  const pair=a&&recoveryPair(events,a,e,fill,FC_EXTRA.maxHours);
+  if(pair){
+   const check=recoveryCheck(pair,a,e,recoveryReference(events,state.since,a));
+   state.check=check;
+   if(check&&check.gap>check.tolerance){
+    state.matches=0;state.demand='elevated';lastSupport=t;
+   }else if(check?.normal&&!(e.cc_ppm>.5)){
+    state.matches++;state.demand='recovering';lastSupport=t;
+    if(state.matches>=2){state.demand='normal';state.completedAt=t;}
+   }else{state.matches=0;state.demand='uncertain';}
+  }else if(a&&t-modelTime(a)>=2*hour){state.matches=0;state.demand='uncertain';}
+  a=e;
  }
- return overlap&&overlap.appearance!=='foamy'?overlap:active||overlap;
+ if(state&&!state.completedAt&&end-(lastSupport??state.since)>FC_EXTRA.maxHours*hour)state.demand='uncertain';
+ return overlap??state;
+}
+function waterRecovery(events,end,fill,start=end){
+ const state=recoveryState(events,end,fill,start);
+ if(!state)return null;
+ if(state.appearance==='clear'&&state.completedAt<=start)return null;
+ return state;
 }
 function fcRecoveryBetween(events,a,b){
  return waterRecovery(events,modelTime(b),effectiveModelFill(a,events),modelTime(a));
@@ -177,7 +249,7 @@ function fcRecoveryBetween(events,a,b){
 // (not the display clock) so refreshing cannot make FC jump back up.
 function recoveryDecayFit(events,latest,following,now,model,collectOnly=false,learn=true){
  const fill=effectiveModelFill(latest,events),episode=waterRecovery(events,now,fill),at=modelTime(latest),hour=3600000;
- if(episode?.appearance!=='cloudy'||episode.awaitingFc||at<episode.since||
+ if(!episode?.tracksDemand||episode.completedAt||at<episode.since||
     isStripParameter(latest,'fc_ppm')||latest.condition_conflicts?.length||
     tabletOverlap(events,at,now,fill).length)return null;
  const bleach=e=>e.type==='chemical_addition'&&!isTabletRecord(e)&&!isDichlor(e)&&!e.historical&&
@@ -187,7 +259,9 @@ function recoveryDecayFit(events,latest,following,now,model,collectOnly=false,le
  if(latest.fc_ppm===0&&!following.some(bleach))return null;
  if(following.some(e=>!isFcBalancingAddition(e)&&!bleach(e)&&!knownSoak(e)))return null;
  // Do not revive stale evidence after a dilution or a change of sanitizer.
- let from=Math.max(episode.since,at-48*hour);
+ // Look back far enough to retain both endpoints of a long gap even
+ // after a quick retest. Expiration is tied to the last fitted endpoint.
+ let from=Math.max(episode.since,at-2*FC_EXTRA.maxHours*hour);
  for(const e of events){
   const t=modelTime(e);
   if(t==null||t<from||timelineOrder(e,latest)>=0||effectiveModelFill(e,events)!==fill)continue;
@@ -196,21 +270,21 @@ function recoveryDecayFit(events,latest,following,now,model,collectOnly=false,le
  }
  const samples=events.filter(e=>e.type==='chemistry'&&Number.isFinite(e.fc_ppm)&&modelTime(e)>=from&&
   modelTime(e)<=at&&effectiveModelFill(e,events)===fill).sort(timelineOrder);
- const pairs=[];
+ const candidates=[];
  for(let i=1;i<samples.length;i++){
-  const a=samples[i-1],b=samples[i],start=modelTime(a),end=modelTime(b),hours=(end-start)/hour;
-  if(hours<2||hours>24||[a,b].some(e=>e.fc_ppm<FC_EXTRA.minResidual||['left_open','blown_open'].includes(e.cover_condition))||
-     conditionTransition(events,a,latest)||tabletOverlap(events,start,at,fill).length)continue;
-  if(events.some(e=>e.type==='soak'&&effectiveModelFill(e,events)===fill&&modelTime(e)<start&&
-     modelTime(e)+e.duration_minutes*60000+3*hour>start))continue;
-  const activity=events.filter(e=>fcDisturbance(e,start,end)&&
-   (isExposure(e)||aerationSessionStart(e)||modelTime(e)==null||timelineOrder(e,a)>0&&timelineOrder(e,b)<0));
-  const doses=activity.filter(e=>!isFcBalancingAddition(e));
-  if(doses.some(e=>!bleach(e)||e.estimated||e.approximate||e.amount_estimated||
-     [e.source_test_id,e.test_before_dose_id,e.calculation?.acid_response_correction?.test_id].includes(b.id)))continue;
-  const row=supplementalDecay(events,a,b,doses,activity);
-  if(row)pairs.push({from:a.id,to:b.id,k:row.k,mid:(start+end)/2,end,weight:row.weight});
+  const a=samples[i-1],b=samples[i];
+  if(conditionTransition(events,a,latest)||tabletOverlap(events,modelTime(a),at,fill).length)continue;
+  const pair=recoveryPair(events,a,b,fill,FC_EXTRA.maxHours);
+  if(pair)candidates.push(pair);
  }
+ // Prefer the original short-window evidence. Longer gaps inform recovery
+ // checks immediately; use them at half weight to bridge shorter fits or
+ // when no recent short pair remains. Appearance never selects the rate.
+ const availablePairs=candidates.filter(r=>r.end>at-FC_EXTRA.maxHours*hour);
+ const recent=availablePairs.filter(r=>r.hours<=24&&r.end-r.hours*hour>=at-48*hour);
+ const pairs=availablePairs.filter(r=>!recent.length||recent.includes(r)||
+  r.hours>24&&r.end<=recent.at(-1).end&&r.end-r.hours*hour>=at-FC_EXTRA.maxHours*hour);
+ for(const r of pairs)if(r.hours>24&&r.hours<=48)r.weight*=FC_EXTRA.weight;
  if(collectOnly)return pairs;
  if(!pairs.length)return from===episode.since&&latest.fc_ppm>=FC_EXTRA.minResidual&&
   !following.some(knownSoak)?earlyRecoveryFit(events,latest,episode,model,fill):null;
@@ -234,7 +308,7 @@ function recoveryDecayFit(events,latest,following,now,model,collectOnly=false,le
  const feedback=learn?recoveryFeedback(events,pairs,samples):null;
  const excess=Math.min(3*model.k,(rate-model.k)*(feedback?.factor??1));
  const k=model.k+excess*Math.exp(-taper.lambda*active);
- return {count:pairs.length,pairs,k,normalK:model.k,...taper,feedback};
+ return {count:pairs.length,pairs,k,normalK:model.k,...taper,feedback,expires:last+FC_EXTRA.maxHours*hour};
 }
 // Compare the uncorrected taper and ordinary decay on the same prefix.
 // Keep this independent of saved reviews (not available to guests) and
@@ -313,7 +387,7 @@ function earlyRecoveryFit(events,latest,episode,model,fill){
  if(!first||at-modelTime(first)>=24*hour||isStripParameter(first,'fc_ppm'))return null;
  const taper=recoveryTaper([],model.k,events,fill);
  const k=model.k+Math.min(model.k,extra)*Math.exp(-taper.lambda*(at-modelTime(first))/hour);
- return {count:0,priorEpisodes:matches.length,pairs:[],normalK:model.k,k,...taper};
+ return {count:0,priorEpisodes:matches.length,pairs:[],normalK:model.k,k,...taper,expires:modelTime(first)+24*hour};
 }
 // Provisional excess-demand half-life (not FC half-life). Shrink the log
 // slope of consecutive excess rates toward 24 h; constrain to 6–96 h.
@@ -341,9 +415,11 @@ function recoverySegment(p,anchor,to){
  let excess=anchor.excessK,v=anchor.v,t=anchor.t;
  const delayed=p.delayed?.ready&&p.delayedSoaks.length;
  while(t<to&&v>0){
-  const h=Math.min((to-t)/3600000,delayed ? .25 : Infinity);
+  if(t>=fit.expires)excess=0;
+  const until=t<fit.expires?Math.min(to,fit.expires):to;
+  const h=Math.min((until-t)/3600000,delayed ? .25 : Infinity);
   const integral=hours=>-excess*Math.expm1(-lambda*hours)/lambda;
-  const end=Math.min(to,t+h*3600000);
+  const end=Math.min(until,t+h*3600000);
   const value=(dt,active)=>{
    const loss=base*dt+integral(active)+excess*Math.exp(-lambda*active)*(dt-active);
    return Math.max(0,v*Math.exp(-loss)-(delayed?delayedProjectionLoss(p,t,t+dt*3600000,loss/dt):0));
@@ -359,7 +435,7 @@ function recoverySegment(p,anchor,to){
   }
   v=value(h,active);excess*=Math.exp(-lambda*active);t=end;
  }
- return {v,excess};
+ return {v,excess:to>=fit.expires?0:excess};
 }
 function applyRecoveryCurve(p,fit,now,minimum){
  // Preserve ordinary bleach calibration and delayed-demand coefficients.
@@ -399,7 +475,7 @@ function recoveryEvidence(r){
  return 'Water recovery · '+r.fit.count+' recent FC interval'+(r.fit.count===1?'':'s');
 }
 // Reporting only. Keep the complete ledger available to audit and learning.
-// A clear retest closes the episode but still scores the preceding forecast.
+// Score the confirming retest against the preceding recovery forecast.
 function splitAccuracyChecks(events,key,checks){
  const ordinary=[],adjusted=[],otherRecovery=[];
  for(const r of checks){
@@ -443,10 +519,15 @@ function recoveryComparison({paired:p,count}){
 function recoveryAccuracyDetail(n){
  return n===1?'1 check · absolute miss':'Average absolute miss · '+n+' checks';
 }
+function recoveryLabels(r){
+ const title=s=>s[0].toUpperCase()+s.slice(1);
+ return 'Water appearance: '+title(r.appearance)+' · Chlorine demand: '+title(r.demand??'uncertain');
+}
 function recoveryMessage(r){
  const load=r.loadWatch?'Heavy use · '+(r.loadWatch.single===false?r.loadWatch.rolling+' bather-min in 24 h':r.loadWatch.minutes+' bather-min')+'. ':'';
- return load+(r.awaitingFc?'Water reported clear. Test FC to re-establish the baseline.':
-  (r.fit?recoveryEvidence(r)+' · ':'')+(r.appearance==='cloudy'&&!r.fit?'FC forecast less reliable · Chlorine may drop faster in cloudy water.':
-   'FC forecast less reliable · '+(r.appearance==='other'?'unusual water appearance':r.appearance+' water')+'.')+
-   ' Avoid soaking. Check FC, CC, pH and filtration; log Clear and retest FC once resolved.');
+ const text=load+recoveryLabels(r)+'. ';
+ if(r.appearance==='clear')return text+(r.fit?'FC forecast includes extra loss · Less certain.':
+  'Extra loss uncertain. Check FC to confirm.');
+ return text+(r.demand==='normal'?'':r.fit?'FC forecast less reliable. ':'FC forecast less reliable · Chlorine may drop faster than forecast. ')+
+  'Avoid soaking. Check FC, CC, pH and filtration; log Clear once resolved.';
 }
