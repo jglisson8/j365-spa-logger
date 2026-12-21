@@ -2,6 +2,36 @@
 // persist new events. var is intentional: model helpers can run during startup
 // before this generated block's position has been reached.
 var forecastReviewReplayState;
+// Use the pre-reading score, not the curve reanchored by this measurement.
+// Only the existing validator may authorize a corrected replay.
+function testForecastComparison(id,events=activeEvents()){
+ const test=events.find(e=>e.id===id);
+ if(!test?.forecast_review||test.type!=='chemistry'||test.historical||test.record_removal||guestPage())return '';
+ const at=modelTime(test),fill=effectiveModelFill(test,events);
+ if(!Number.isFinite(at)||at>Date.now()||!fill||fillAtTime(events,test.timestamp)!==fill)return '';
+ const rows=[],notes=[];
+ for(const [key,label,places] of [['fc_ppm','FC',1],['ph','pH',2],['ta_ppm','TA',0]]){
+  if(!Number.isFinite(test[key])||isStripParameter(test,key)||key==='ph'&&test.ph_bounds)continue;
+  const review=validForecastReviews(events,key).find(r=>r.event.id===id);
+  if(!Number.isFinite(review?.predicted)||review.observed!==test[key]||
+     !Number.isFinite(review.anchor_time)||review.anchor_time>=at||
+     fillAtTime(events,new Date(review.anchor_time).toISOString())!==fill)continue;
+  const flags=[];
+  if(review.review_origin!=='frozen')flags.push('Replayed');
+  if(review.prediction_basis?.conditional)flags.push('conditional');
+  if(review.extrapolated)flags.push('extended');
+  if(flags.length)notes.push(label+': '+flags.join(', '));
+  const delta=Number((test[key]-review.predicted).toFixed(places));
+  const difference=(delta>0?'+':delta<0?'−':'')+Math.abs(delta).toFixed(places);
+  rows.push('<tr><th scope="row">'+label+'</th><td>≈'+review.predicted.toFixed(places)+
+   '</td><td>'+test[key].toFixed(places)+'</td><td>'+difference+'</td></tr>');
+ }
+ if(!rows.length)return '';
+ return '<section class="forecast-check"><h3>Forecast vs. test</h3><table aria-label="Forecast at test time">'+
+  '<thead><tr><th scope="col">Test</th><th scope="col">Forecast</th><th scope="col">Measured</th><th scope="col">Difference</th></tr></thead>'+
+  '<tbody>'+rows.join('')+'</tbody></table><small>Measured − forecast · FC and TA in ppm</small>'+
+  (notes.length?'<small>'+notes.join(' · ')+'</small>':'')+'</section>';
+}
 function correctedReviewPrefix(events,test){
  const ledger=events.acidAudit??events,byId=new Map(ledger.map(e=>[e.id,e])),excluded=new Set();
  let current=test;

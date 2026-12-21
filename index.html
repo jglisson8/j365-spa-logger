@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.122.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.123.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -3220,7 +3220,7 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   for(const name of ['pointerup','pointercancel'])plot.addEventListener(name,e=>{fingers.delete(e.pointerId);if(fingers.size<2&&pinch){const changed=pinch.changed;pinch=null;plot.querySelector('svg g[clip-path]')?.style.removeProperty('transform');if(changed)updateExpandedChart();}});
   // History remains backed by original entries; the sheet delegates existing actions.
   const sheet=document.createElement('dialog');sheet.id='historySheet';sheet.className='app-sheet';sheet.innerHTML='<button type="button" class="secondary sheet-close">Close</button><h2>Entry details</h2><div id="historySheetBody"></div>';document.body.append(sheet);sheet.querySelector('button').onclick=()=>sheet.close();let originalEntry=null,selectedHistoryId=null;
-  const populateHistorySheet=entry=>{originalEntry=entry;const summary=entry.querySelector('summary'),title=summary.cloneNode(true);title.querySelector('time')?.remove();const action=entry.querySelector('[data-edit],[data-remove-record],[data-restore-record]');selectedHistoryId=action?.dataset.edit||action?.dataset.removeRecord||action?.dataset.restoreRecord||null;$('historySheetBody').innerHTML='<p class="help">'+esc(summary.dataset.timestamp||summary.querySelector('time')?.textContent||'')+'</p>'+historyConditionDetails(selectedHistoryId)+historyDoseDetails(selectedHistoryId)+[...summary.parentElement.children].filter(c=>c!==summary).map(c=>c.outerHTML).join('');sheet.querySelector('h2').textContent=summary.dataset.title||title.textContent;};
+  const populateHistorySheet=entry=>{originalEntry=entry;const summary=entry.querySelector('summary'),title=summary.cloneNode(true);title.querySelector('time')?.remove();const action=entry.querySelector('[data-edit],[data-remove-record],[data-restore-record]');selectedHistoryId=action?.dataset.edit||action?.dataset.removeRecord||action?.dataset.restoreRecord||null;$('historySheetBody').innerHTML='<p class="help">'+esc(summary.dataset.timestamp||summary.querySelector('time')?.textContent||'')+'</p>'+historyConditionDetails(selectedHistoryId)+testForecastComparison(selectedHistoryId)+historyDoseDetails(selectedHistoryId)+[...summary.parentElement.children].filter(c=>c!==summary).map(c=>c.outerHTML).join('');sheet.querySelector('h2').textContent=summary.dataset.title||title.textContent;};
   const refreshHistorySheet=()=>{if(!sheet.open||!selectedHistoryId)return;const records=read(),seen=new Set();while(!seen.has(selectedHistoryId)){seen.add(selectedHistoryId);const replacement=records.find(e=>e.supersedes_event_id===selectedHistoryId);if(!replacement)break;selectedHistoryId=replacement.id;}const entry=[...$('history').querySelectorAll('.entry')].find(e=>[...e.querySelectorAll('[data-edit],[data-remove-record],[data-restore-record]')].some(b=>(b.dataset.edit||b.dataset.removeRecord||b.dataset.restoreRecord)===selectedHistoryId));if(entry)populateHistorySheet(entry);else{$('historySheetBody').textContent='This entry changed. Close and reopen it from History.';originalEntry=null;}};
   $('history').addEventListener('click',e=>{const summary=e.target.closest('summary');if(!summary||!summary.closest('.entry'))return;e.preventDefault();populateHistorySheet(summary.closest('.entry'));sheet.showModal();});
   sheet.addEventListener('click',e=>{const action=e.target.closest('[data-edit],[data-remove-record],[data-restore-record]');if(!action||!originalEntry)return;const match=[...originalEntry.querySelectorAll('button')].find(b=>b.outerHTML===action.outerHTML);if(match){match.click();if(!action.hasAttribute('data-edit'))sheet.close();}});
@@ -4595,6 +4595,10 @@ function setupAppWorkflow(){
     const activity=$('maintenanceActivity').value;
     const result=originalSave(events,message,autoSync),saved=read(),fresh=events.filter(e=>!before.has(e.id)&&saved.some(r=>r.id===e.id));
     if(form&&fresh.length){
+      if(form.id==='chemistryForm'){
+        const test=fresh.find(e=>e.type==='chemistry');
+        form.dispatchEvent(new CustomEvent('test-saved',{detail:test?.id??null}));
+      }
       const soak=fresh.find(e=>e.type==='soak');
       if(soak)form.dispatchEvent(new CustomEvent('soak-saved',{detail:soak.id}));
       savedGeneration.set(form,(savedGeneration.get(form)||0)+1);
@@ -5592,6 +5596,33 @@ function setupWaterEntryTasks(){
   if(typeof document==='undefined'||!document.querySelector||guestPage())return;
   const form=$('chemistryForm'),tab=$('tab-chemistry');if(!form||$('waterEntryHeader'))return;
   let mode=null,overviewScroll=0,resumeProduct=false,navigating=false;
+  const check=document.createElement('div');
+  check.id='savedForecastCheck';check.hidden=true;check.setAttribute('role','status');
+  $('nextActions').before(check);
+  let checkId=null;
+  function refreshCheck(){
+    const html=checkId?testForecastComparison(checkId):'';
+    check.hidden=!html;
+    if(!html){checkId=null;check.replaceChildren();return;}
+    check.innerHTML=html;
+    const dismiss=document.createElement('button');
+    dismiss.type='button';dismiss.className='secondary';dismiss.textContent='Dismiss';
+    dismiss.onclick=()=>{checkId=null;refreshCheck();};
+    check.append(dismiss);
+  }
+  form.addEventListener('test-saved',e=>{
+    checkId=e.detail;
+    queueMicrotask(()=>{
+      refreshCheck();
+      if(!check.hidden&&!document.body.classList.contains('water-entry-open'))check.scrollIntoView?.({block:'nearest'});
+    });
+  });
+  const renderOverview=render;
+  render=function(...args){
+    const result=renderOverview(...args);
+    if(checkId)refreshCheck();
+    return result;
+  };
   const untouchedRows=new WeakMap(),rowState=row=>JSON.stringify(['.product','.amount','.unit','.doseDate','.doseTime'].map(selector=>row.querySelector(selector).value));
   const header=document.createElement('header');header.id='waterEntryHeader';header.hidden=true;header.innerHTML='<button type="button" class="secondary" id="closeWaterEntry">‹ Back</button><h2 id="waterEntryTitle">Test water</h2>';
   form.before(header);
@@ -5719,6 +5750,16 @@ function setupWaterEntryTasks(){
   new MutationObserver(syncLayout).observe($('doses'),{childList:true});new MutationObserver(syncLayout).observe(recommendations,{childList:true});
   form.addEventListener('click',e=>{if(e.target.id==='cancelActualDose'||e.target.id==='confirmActualDose')syncLayout();});
   const style=document.createElement('style');style.textContent=`
+body.water-entry-open #savedForecastCheck{display:none!important}
+#savedForecastCheck{position:relative}
+#savedForecastCheck>button{position:absolute;top:0;right:0;width:auto;padding:8px;font-size:13px;margin:0;min-height:44px}
+.app-ui .forecast-check{background:#102c33;border:1px solid #38655f;border-radius:12px;padding:10px;margin:0 0 12px}
+.app-ui .forecast-check h3{color:#9fe5da;font-size:16px;margin:2px 0 10px;padding-right:64px}
+.app-ui .forecast-check table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+.app-ui .forecast-check :is(th,td){text-align:right;padding:6px 1px;border-bottom:1px solid #365058}
+.app-ui .forecast-check th:first-child{text-align:left}
+.app-ui .forecast-check thead th{font-size:clamp(10px,3vw,13px);color:#bfd6df;font-weight:500}
+.app-ui .forecast-check small{display:block;margin-top:7px;color:#bfd6df}
 #waterEntryActions{margin:14px 0 4px}.water-task-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.water-task-actions button{margin:0;min-height:48px;font-size:15px}#waterEntryResume{width:100%;margin-top:10px}
 #waterEntryHeader{display:flex;gap:14px;align-items:center;position:sticky;top:0;z-index:5;background:#18313f;padding:10px 0;border-bottom:1px solid #35535f;margin-bottom:14px}#waterEntryHeader h2{margin:0;font-size:19px}#waterEntryHeader button{margin:0;min-height:44px}
 body.water-entry-open>.brand,body.water-entry-open>.status,body.water-entry-open>#spaContext,body.water-entry-open>#pwaStatus,body.water-entry-open>.tabs,body.water-entry-open #nextActions{display:none!important}
@@ -7312,6 +7353,36 @@ function setupTabletTracking(){
 // persist new events. var is intentional: model helpers can run during startup
 // before this generated block's position has been reached.
 var forecastReviewReplayState;
+// Use the pre-reading score, not the curve reanchored by this measurement.
+// Only the existing validator may authorize a corrected replay.
+function testForecastComparison(id,events=activeEvents()){
+ const test=events.find(e=>e.id===id);
+ if(!test?.forecast_review||test.type!=='chemistry'||test.historical||test.record_removal||guestPage())return '';
+ const at=modelTime(test),fill=effectiveModelFill(test,events);
+ if(!Number.isFinite(at)||at>Date.now()||!fill||fillAtTime(events,test.timestamp)!==fill)return '';
+ const rows=[],notes=[];
+ for(const [key,label,places] of [['fc_ppm','FC',1],['ph','pH',2],['ta_ppm','TA',0]]){
+  if(!Number.isFinite(test[key])||isStripParameter(test,key)||key==='ph'&&test.ph_bounds)continue;
+  const review=validForecastReviews(events,key).find(r=>r.event.id===id);
+  if(!Number.isFinite(review?.predicted)||review.observed!==test[key]||
+     !Number.isFinite(review.anchor_time)||review.anchor_time>=at||
+     fillAtTime(events,new Date(review.anchor_time).toISOString())!==fill)continue;
+  const flags=[];
+  if(review.review_origin!=='frozen')flags.push('Replayed');
+  if(review.prediction_basis?.conditional)flags.push('conditional');
+  if(review.extrapolated)flags.push('extended');
+  if(flags.length)notes.push(label+': '+flags.join(', '));
+  const delta=Number((test[key]-review.predicted).toFixed(places));
+  const difference=(delta>0?'+':delta<0?'−':'')+Math.abs(delta).toFixed(places);
+  rows.push('<tr><th scope="row">'+label+'</th><td>≈'+review.predicted.toFixed(places)+
+   '</td><td>'+test[key].toFixed(places)+'</td><td>'+difference+'</td></tr>');
+ }
+ if(!rows.length)return '';
+ return '<section class="forecast-check"><h3>Forecast vs. test</h3><table aria-label="Forecast at test time">'+
+  '<thead><tr><th scope="col">Test</th><th scope="col">Forecast</th><th scope="col">Measured</th><th scope="col">Difference</th></tr></thead>'+
+  '<tbody>'+rows.join('')+'</tbody></table><small>Measured − forecast · FC and TA in ppm</small>'+
+  (notes.length?'<small>'+notes.join(' · ')+'</small>':'')+'</section>';
+}
 function correctedReviewPrefix(events,test){
  const ledger=events.acidAudit??events,byId=new Map(ledger.map(e=>[e.id,e])),excluded=new Set();
  let current=test;

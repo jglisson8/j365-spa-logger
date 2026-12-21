@@ -5,6 +5,33 @@ function setupWaterEntryTasks(){
   if(typeof document==='undefined'||!document.querySelector||guestPage())return;
   const form=$('chemistryForm'),tab=$('tab-chemistry');if(!form||$('waterEntryHeader'))return;
   let mode=null,overviewScroll=0,resumeProduct=false,navigating=false;
+  const check=document.createElement('div');
+  check.id='savedForecastCheck';check.hidden=true;check.setAttribute('role','status');
+  $('nextActions').before(check);
+  let checkId=null;
+  function refreshCheck(){
+    const html=checkId?testForecastComparison(checkId):'';
+    check.hidden=!html;
+    if(!html){checkId=null;check.replaceChildren();return;}
+    check.innerHTML=html;
+    const dismiss=document.createElement('button');
+    dismiss.type='button';dismiss.className='secondary';dismiss.textContent='Dismiss';
+    dismiss.onclick=()=>{checkId=null;refreshCheck();};
+    check.append(dismiss);
+  }
+  form.addEventListener('test-saved',e=>{
+    checkId=e.detail;
+    queueMicrotask(()=>{
+      refreshCheck();
+      if(!check.hidden&&!document.body.classList.contains('water-entry-open'))check.scrollIntoView?.({block:'nearest'});
+    });
+  });
+  const renderOverview=render;
+  render=function(...args){
+    const result=renderOverview(...args);
+    if(checkId)refreshCheck();
+    return result;
+  };
   const untouchedRows=new WeakMap(),rowState=row=>JSON.stringify(['.product','.amount','.unit','.doseDate','.doseTime'].map(selector=>row.querySelector(selector).value));
   const header=document.createElement('header');header.id='waterEntryHeader';header.hidden=true;header.innerHTML='<button type="button" class="secondary" id="closeWaterEntry">‹ Back</button><h2 id="waterEntryTitle">Test water</h2>';
   form.before(header);
@@ -132,6 +159,16 @@ function setupWaterEntryTasks(){
   new MutationObserver(syncLayout).observe($('doses'),{childList:true});new MutationObserver(syncLayout).observe(recommendations,{childList:true});
   form.addEventListener('click',e=>{if(e.target.id==='cancelActualDose'||e.target.id==='confirmActualDose')syncLayout();});
   const style=document.createElement('style');style.textContent=`
+body.water-entry-open #savedForecastCheck{display:none!important}
+#savedForecastCheck{position:relative}
+#savedForecastCheck>button{position:absolute;top:0;right:0;width:auto;padding:8px;font-size:13px;margin:0;min-height:44px}
+.app-ui .forecast-check{background:#102c33;border:1px solid #38655f;border-radius:12px;padding:10px;margin:0 0 12px}
+.app-ui .forecast-check h3{color:#9fe5da;font-size:16px;margin:2px 0 10px;padding-right:64px}
+.app-ui .forecast-check table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+.app-ui .forecast-check :is(th,td){text-align:right;padding:6px 1px;border-bottom:1px solid #365058}
+.app-ui .forecast-check th:first-child{text-align:left}
+.app-ui .forecast-check thead th{font-size:clamp(10px,3vw,13px);color:#bfd6df;font-weight:500}
+.app-ui .forecast-check small{display:block;margin-top:7px;color:#bfd6df}
 #waterEntryActions{margin:14px 0 4px}.water-task-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.water-task-actions button{margin:0;min-height:48px;font-size:15px}#waterEntryResume{width:100%;margin-top:10px}
 #waterEntryHeader{display:flex;gap:14px;align-items:center;position:sticky;top:0;z-index:5;background:#18313f;padding:10px 0;border-bottom:1px solid #35535f;margin-bottom:14px}#waterEntryHeader h2{margin:0;font-size:19px}#waterEntryHeader button{margin:0;min-height:44px}
 body.water-entry-open>.brand,body.water-entry-open>.status,body.water-entry-open>#spaContext,body.water-entry-open>#pwaStatus,body.water-entry-open>.tabs,body.water-entry-open #nextActions{display:none!important}

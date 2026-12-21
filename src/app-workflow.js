@@ -177,6 +177,10 @@ function setupAppWorkflow(){
     const activity=$('maintenanceActivity').value;
     const result=originalSave(events,message,autoSync),saved=read(),fresh=events.filter(e=>!before.has(e.id)&&saved.some(r=>r.id===e.id));
     if(form&&fresh.length){
+      if(form.id==='chemistryForm'){
+        const test=fresh.find(e=>e.type==='chemistry');
+        form.dispatchEvent(new CustomEvent('test-saved',{detail:test?.id??null}));
+      }
       const soak=fresh.find(e=>e.type==='soak');
       if(soak)form.dispatchEvent(new CustomEvent('soak-saved',{detail:soak.id}));
       savedGeneration.set(form,(savedGeneration.get(form)||0)+1);

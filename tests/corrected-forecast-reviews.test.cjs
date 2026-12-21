@@ -5,9 +5,18 @@ c.history=[{id:'correction-fill',type:'water_change',timestamp:'2026-10-01T00:00
 c.test={id:'correction-original-test',type:'chemistry',timestamp:'2026-10-01T07:00',fc_ppm:2.2,ph:7.5,ta_ppm:110,fill_cycle_id:'cycle'};
 c.test.forecast_review=run('automaticForecastReview(test,history)');
 const frozen=JSON.stringify(c.test.forecast_review);
+const check=run('testForecastComparison(test.id,[...history,test])');
+assert.match(check,/Forecast.*Measured.*Difference/s);
+assert.match(check,/FC.*2\.2.*pH.*TA/s);
+assert.equal(run('testForecastComparison(test.id,[...history,{...test,measurement_method:"test_strip"}])'),'');
+assert.equal(run('testForecastComparison(test.id,[...history,{...test,fill_cycle_id:"other"}])'),'');
+assert.equal(run('testForecastComparison(test.id,[...history,{...test,forecast_review:null}])'),'');
+assert.equal(run('testForecastComparison(test.id,[...history,{...test,forecast_review:{...test.forecast_review,evidence_digest:"stale"}}])'),'');
 c.corrected={...c.test,id:'correction-updated-test',timestamp:'2026-10-01T08:00',created_at:'2026-10-02T12:00:00Z',supersedes_event_id:c.test.id,correction_reason:'Correct actual test time'};
 c.expected=run('automaticForecastReview(corrected,history)');
 run('write([...history,test,corrected])');
+assert.match(run('testForecastComparison(corrected.id,activeEvents())'),/Replayed/);
+assert.equal(run('testForecastComparison(test.id,activeEvents())'),'');
 for(const key of ['fc_ppm','ph','ta_ppm']){
  c.key=key;const rows=run('validForecastReviews(activeEvents(),key)');assert.equal(rows.length,1,key+' timestamp correction must be reevaluated, not permanently discarded');
  assert.equal(rows[0].event.id,c.corrected.id);assert.equal(rows[0].predicted,c.expected.parameters[key].predicted);assert.equal(rows[0].observed,c.corrected[key]);assert.equal(rows[0].error,c.corrected[key]-rows[0].predicted);assert.equal(rows[0].review_origin,'timestamp_recalculated');assert.equal(rows[0].original_scored_at,c.test.timestamp);

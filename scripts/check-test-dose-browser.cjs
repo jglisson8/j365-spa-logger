@@ -155,6 +155,29 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    assert.ok(forecast.includes('pH ≈'+totals[3].toFixed(2)));
    assert.ok(forecast.includes('FC ≈'+totals[0].toFixed(1))&&forecast.includes('TA ≈'+Math.round(totals[1])));
    assert.ok(await page.locator(combined).isHidden());
+   await page.clock.fastForward(3600000);
+   await page.locator('#startWaterTest').tap();
+   await page.locator('#fc').fill('2.7');
+   await page.locator('#ph').selectOption('7.4');
+   await page.locator('#ta').fill('70');
+   await save.tap();
+   const check=page.locator('#savedForecastCheck');
+   await check.waitFor({timeout:4000});
+   const retest=await page.evaluate(()=>activeEvents().filter(e=>e.type==='chemistry').sort(timelineOrder).at(-1));
+   const frozen=retest.forecast_review.parameters;
+   const table=await check.locator('table').innerText();
+   for(const [key,precision] of [['fc_ppm',1],['ph',2],['ta_ppm',0]]){
+    assert.ok(table.includes('≈'+frozen[key].predicted.toFixed(precision)),table);
+   }
+   assert.ok(await check.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-forecast-check.png')});
+   await page.locator('[data-tab="history"]').tap();
+   await page.locator('[data-history-id="'+retest.id+'"] summary').tap();
+   assert.equal(await page.locator('#historySheet .forecast-check table').innerText(),table);
+   await page.locator('#historySheet .sheet-close').tap();
+   await page.locator('[data-tab="chemistry"]').tap();
+   await page.locator('#undoLastSave').tap();
+   assert.ok(await check.isHidden());
    await page.reload();
    await page.evaluate(()=>{
     write([{id:'acid-fill',type:'water_change',full:true,new_fill_cycle_id:'acid',gallons:395,
