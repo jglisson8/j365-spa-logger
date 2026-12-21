@@ -97,16 +97,17 @@ function bleachDraftForecast(events,sample,dose){
 }
 // Replay only the proposed test and addition, using the same frozen Taylor
 // context and balance projections as Save and Trends. No IDs are persisted.
-function acidDraftForecast(events,sample,dose){
+function balanceDraftForecast(events,sample,dose,goal={}){
+  const baking=dose.product_profile?.family==='bicarbonate';
   const at=modelTime(dose),start=sample&&modelTime(sample);
   if(!Number.isFinite(at)||at>Date.now()||!(dose.amount>0&&dose.amount<=100000)||
-     dose.product_profile?.family!=='bisulfate')return '';
+     (!baking&&dose.product_profile?.family!=='bisulfate'))return '';
   const fill=fillAtTime(events,dose.timestamp);
   if(sample&&(!Number.isFinite(start)||at<start||fillAtTime(events,sample.timestamp)!==fill))return '';
-  const addition={...dose,id:'preview-acid-dose',type:'chemical_addition',fill_cycle_id:fill};
+  const addition={...dose,id:'preview-balance-dose',type:'chemical_addition',fill_cycle_id:fill};
   const change=theoreticalTaChange(addition,events);
-  if(!Number.isFinite(change))return 'Check acid strength and unit conversion.';
-  const fallback='Theoretical TA −'+Math.abs(change).toFixed(1)+' ppm';
+  if(!Number.isFinite(change))return 'Check product strength and unit conversion.';
+  const fallback='Theoretical TA '+(baking?'+':'−')+Math.abs(change).toFixed(1)+' ppm';
   if(!fill)return 'pH needs a fill baseline · '+fallback;
   const history=acidEventSubset(events,e=>modelTime(e)==null||modelTime(e)<=at);
   const draft=[addition];
@@ -115,9 +116,9 @@ function acidDraftForecast(events,sample,dose){
       Object.entries(sample).every(([k,v])=>JSON.stringify(e[k])===JSON.stringify(v)));
     if(history.some(e=>e!==matching&&e.type==='chemistry'&&modelTime(e)>=start&&(e.ph!=null||e.ph_bounds||e.ta_ppm!=null)))
       return 'Check overlapping tests · '+fallback;
-    if(!matching)draft.unshift({...sample,type:'chemistry',id:'preview-acid-test',fill_cycle_id:fill});
+    if(!matching)draft.unshift({...sample,type:'chemistry',id:'preview-balance-test',fill_cycle_id:fill});
   }
-  freezeAcidDoseContexts(draft,history);
+  if(!baking)freezeAcidDoseContexts(draft,history);
   const rows=[...history,...draft].sort(timelineOrder);
   const ph=balanceProjection(rows,'ph',at),ta=balanceProjection(rows,'ta_ppm',at);
   const after=p=>!p.blocked&&!p.interruption&&p.points?.some(x=>x.event_id===addition.id)&&Number.isFinite(p.current);
@@ -128,21 +129,38 @@ function acidDraftForecast(events,sample,dose){
     bound?.event_id===addition.id&&Number.isFinite(bound.value)?'≥≈'+bound.value.toFixed(2)+' (conditional)':
     ph.pendingAcid!=null?'partial dose · retest':ph.blocked?'outside model · retest':'needs a test';
   const alkalinity=after(ta)?'TA '+(sample?.ta_ppm!=null?sample.ta_ppm+' → ':'')+'≈'+Math.round(ta.current)+' ppm':fallback;
+  if(baking){
+    const unavailable=sample?.ph_bounds||ph.workingBound||ph.assumptions?.includes('Baking-soda pH effect awaiting calibration');
+    const acidity=unavailable?'pH effect uncertain · retest':'pH '+(before?before+' → ':'')+result;
+    const target=Number.isFinite(goal.target)?(goal.mode==='ph'?'Target pH '+goal.target.toFixed(1):'Target TA '+goal.target+' ppm'):'';
+    const ceiling=after(ta)&&Number.isFinite(goal.ceiling)&&ta.current>goal.ceiling?
+      'Warning: above TA ceiling ('+goal.ceiling+' ppm)':'';
+    return [alkalinity,acidity,target,ceiling].filter(Boolean).join(' · ');
+  }
   const target=sample?.acid_demand_target_ph;
   return 'pH '+(before?before+' → ':'')+result+' · '+alkalinity+
     (sample?.acid_demand_drops>0&&Number.isFinite(target)?' · Target pH '+target.toFixed(1):'');
 }
-function acidEntryPreview(events,dose){
+function balanceEntryPreview(events,dose){
   if($('ph').disabled)return '';
   const m=calculatorMeasurements();
   if(m.ph!=null&&!(m.ph>=0&&m.ph<=14)||m.ta_ppm!=null&&!(m.ta_ppm>=0&&m.ta_ppm<=5000))return '';
   const sample=m.ph!=null||m.ph_bounds||m.ta_ppm!=null?{...m,timestamp:timestamp($('chemistryForm'))}:null;
-  return acidDraftForecast(events,sample,dose);
+  const goal={};
+  if(dose.product_profile?.family==='bicarbonate'){
+    goal.ceiling=num($('bakingMaxTa').value);
+    if(dose.calculation){
+      goal.mode=$('bakingMode').value;
+      goal.target=num($(goal.mode==='ph'?'bakingTargetPh':'bakingTargetTa').value);
+    }
+  }
+  return balanceDraftForecast(events,sample,dose,goal);
 }
 function bindDosePreview(panel,profile,source){
   const output=document.createElement('div');
-  const acid=profile.family==='bisulfate';
-  output.id=acid?'acidDraftPreview':'bleachDraftPreview';output.className='dose-effect';output.setAttribute('role','status');
+  const balance=profile.family!=='hypochlorite';
+  output.id=profile.family==='bicarbonate'?'bakingDraftPreview':balance?'acidDraftPreview':'bleachDraftPreview';
+  output.className='dose-effect';output.setAttribute('role','status');
   $('calculatedAddedAt').after(output);
   let timer,lastInputs;
   const update=(event)=>{
@@ -150,7 +168,8 @@ function bindDosePreview(panel,profile,source){
     // Don't collapse the preview and move the checkbox under that tap.
     const inputs=[$('calculatedActualAmount')?.value,$('calculatedActualUnit')?.value,
       $('calculatedAddedAt')?.value,$('fc').value,$('fc').disabled,timestamp($('chemistryForm')),
-      acid&&JSON.stringify(calculatorMeasurements())].join('|');
+      balance&&JSON.stringify(calculatorMeasurements()),$('bakingMode').value,$('bakingMaxTa').value,
+      $('bakingTargetTa').value,$('bakingTargetPh').value].join('|');
     if(event?.type==='change'&&lastInputs===inputs)return;
     lastInputs=inputs;
     clearTimeout(timer);
@@ -158,8 +177,8 @@ function bindDosePreview(panel,profile,source){
     timer=setTimeout(()=>{
       if(!output.isConnected||$('doses').children.length)return;
       const events=activeEvents();
-      if(acid){
-        output.textContent=acidEntryPreview(events,{...productIdentity(productChoice(profile),profile),
+      if(balance){
+        output.textContent=balanceEntryPreview(events,{...productIdentity(productChoice(profile),profile),
           timestamp:$('calculatedAddedAt').value,amount:num($('calculatedActualAmount').value),
           unit:$('calculatedActualUnit').value,calculation:panel._draftCalculation});
         return;
@@ -195,11 +214,12 @@ function setupQuickCareUi(){
     if(rows.length!==1||$('calculatedActualAmount'))return;
     let profile;
     try{profile=JSON.parse(row.dataset.productProfile||'null');}catch{return;}
-    if(profile?.family!=='bisulfate'&&!(profile?.family==='hypochlorite'&&row.dataset.calculation))return;
+    const balance=['bisulfate','bicarbonate'].includes(profile?.family);
+    if(!balance&&!(profile?.family==='hypochlorite'&&row.dataset.calculation))return;
     stagedTimer=setTimeout(()=>{
       if(!row.isConnected||rows.length!==1||$('calculatedActualAmount'))return;
-      if(profile.family==='bisulfate'){
-        row.querySelector('.dose-effect').textContent=acidEntryPreview(events,{
+      if(balance){
+        row.querySelector('.dose-effect').textContent=balanceEntryPreview(events,{
           ...productIdentity(row.querySelector('.product').value,profile),
           timestamp:row.querySelector('.doseDate').value+'T'+row.querySelector('.doseTime').value,
           amount:num(row.querySelector('.amount').value),unit:row.querySelector('.unit').value,
@@ -218,7 +238,7 @@ function setupQuickCareUi(){
     },150);
   }
   for(const name of ['input','change'])$('chemistryForm').addEventListener(name,e=>{
-    if(e.target.matches('#fc,#ph,#ta,#acidDrops,#targetPh,#cya,#borates,#testSourceMode,#measurement-date,#measurement-time,#calculatedActualAmount,#calculatedActualUnit,#calculatedAddedAt'))
+    if(e.target.matches('#fc,#ph,#ta,#acidDrops,#targetPh,#cya,#borates,#bakingMode,#bakingTargetTa,#bakingTargetPh,#bakingMaxTa,#testSourceMode,#measurement-date,#measurement-time,#calculatedActualAmount,#calculatedActualUnit,#calculatedAddedAt'))
       $('calculatedDoseConfirm')?.refreshDosePreview?.(e);
   });
   new MutationObserver(()=>{
@@ -335,7 +355,7 @@ function setupQuickCareUi(){
     const existing=$('calculatedActualAmount'),result=confirmDose(product,...args);
     if(!existing&&$('calculatedActualAmount')){
       const panel=$('calculatedDoseConfirm');panel._shortcutProfile=profileForChoice(product);
-      if(!guestPage()&&['hypochlorite','bisulfate'].includes(panel._shortcutProfile?.family))bindDosePreview(panel,panel._shortcutProfile,args[2]);
+      if(!guestPage()&&['hypochlorite','bisulfate','bicarbonate'].includes(panel._shortcutProfile?.family))bindDosePreview(panel,panel._shortcutProfile,args[2]);
       const original=document.createElement('p');original.className='dose-origin';
       original.textContent='Suggested ≈'+doseShortcutLabel(args[0],args[1]);panel.querySelector('strong').after(original);
     }
@@ -359,7 +379,7 @@ function setupQuickCareUi(){
   `;document.head.append(portions);
   $('chemistryForm').addEventListener('change',e=>{if(e.target.matches('.product'))refresh();});
   const updateEffect=e=>{
-    if(e.target.matches('.amount,.unit,.doseTime,.doseDate,.date,.time,#fc,#ph,#ta,#acidDrops,#targetPh,#cya,#borates,#testSourceMode'))refreshStaged();
+    if(e.target.matches('.amount,.unit,.doseTime,.doseDate,.date,.time,#fc,#ph,#ta,#acidDrops,#targetPh,#cya,#borates,#bakingMode,#bakingTargetTa,#bakingTargetPh,#bakingMaxTa,#testSourceMode'))refreshStaged();
   };
   for(const type of ['input','change'])$('chemistryForm').addEventListener(type,updateEffect);
   const renderBefore=render;render=function(...args){const result=renderBefore(...args);refresh();return result;};

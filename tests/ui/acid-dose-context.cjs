@@ -12,7 +12,7 @@ const html=fs.readFileSync(require('node:path').join(__dirname,'../../index.html
 async function enter(calculated){
  const now=Date.parse('2026-10-29T00:26:00Z'),dom=new JSDOM(html,{url:'https://spa.test/',runScripts:'dangerously',beforeParse(w){const Original=w.Date;w.Date=class extends Original{constructor(...a){super(...(a.length?a:[now]))}static now(){return now}};w.alert=m=>{throw Error(m)};w.confirm=()=>true;w.scrollTo=()=>{};w.localStorage.setItem('j365_spa_events_v2',JSON.stringify(events))}});
  const w=dom.window,$=id=>w.document.getElementById(id),form=$('chemistryForm');
- const simulate=(m,amount=6)=>w.eval(`acidDraftForecast([activeEvents().find(e=>e.full)],{timestamp:'2026-10-28T18:25',acid_demand_drops:7,acid_demand_target_ph:7.4,...${JSON.stringify(m)}},{timestamp:'2026-10-28T18:25',amount:${amount},unit:'tbsp',...productIdentity('Leisure Time Spa Down')})`);
+ const simulate=(m,amount=6)=>w.eval(`balanceDraftForecast([activeEvents().find(e=>e.full)],{timestamp:'2026-10-28T18:25',acid_demand_drops:7,acid_demand_target_ph:7.4,...${JSON.stringify(m)}},{timestamp:'2026-10-28T18:25',amount:${amount},unit:'tbsp',...productIdentity('Leisure Time Spa Down')})`);
  assert.match(simulate({ph:8,ta_ppm:140}),/pH 8.0 → ≈7\./);
  assert.match(simulate({ph_bounds:{operator:'>=',value:8}}),/retest.*Theoretical TA/);
  assert.doesNotMatch(simulate({ph:8,ta_ppm:140},15),/pH 8.0 → ≈/);

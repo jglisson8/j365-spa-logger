@@ -47,6 +47,18 @@ const bakingPhPlan=w.eval("bakingDosePlan({ta:60,ph:7.2,targetPh:7.25,mode:'ph',
 assert.ok(w.eval("bakingDosePlan({ta:60,ph:7.2,targetPh:7.8,mode:'ph',maxTa:70,volume:395,state:{cya_ppm:30,borates_ppm:40,temperature_f:106}}).error"));
 assert.ok(w.eval("bakingDosePlan({ta:60,targetPh:7.4,mode:'ph',maxTa:90,volume:395}).error"));
 assert.ok(w.eval("bakingDosePlan({ta:60,targetTa:80,mode:'ta',volume:395}).grams")>0);
+const sodaPreview=(sample,amount=2,unit='tbsp')=>w.eval(`balanceDraftForecast(
+ [{id:'soda-fill',type:'water_change',full:true,timestamp:'2026-01-01T00:00',new_fill_cycle_id:'soda',gallons:395,starting_cya_ppm:30,starting_borates_ppm:40}],
+ {...${JSON.stringify(sample)},timestamp:'2026-01-02T10:00'},
+ {timestamp:'2026-01-02T10:01',amount:${amount},unit:'${unit}',...productIdentity('Baking soda')},
+ {mode:'ph',target:7.3,ceiling:70})`);
+const buffered={ph:7.2,ta_ppm:60};
+assert.match(sodaPreview(buffered),/TA 60 → ≈71 ppm.*pH 7.2 → ≈7.25.*Target pH 7.3.*above TA ceiling/);
+assert.equal(sodaPreview(buffered),sodaPreview(buffered,28.8,'grams'));
+assert.match(sodaPreview({ta_ppm:60}),/TA 60 → ≈71 ppm.*pH needs a test/);
+assert.match(sodaPreview({ta_ppm:60,ph_bounds:{operator:'>=',value:8}}),/pH effect uncertain/);
+assert.match(sodaPreview({ph:7.2}),/Theoretical TA \+11.5 ppm.*pH effect uncertain/);
+assert.equal(sodaPreview(buffered,0),'');
 assert.ok(d.getElementById('bakingMode'));assert.ok(d.getElementById('bakingTargetTa'));assert.ok(d.getElementById('bakingMaxTa'));
 assert.equal($('bakingMode').closest('details').parentElement,$('doseEntrySection'));assert.ok(!$('entryCalculators').contains($('bakingMode')));assert.ok(!$('entryCalculators').contains($('recommendations')),'Suggestions and baking soda are not nested in the targets menu');
 assert.equal(w.eval("balanceDoseMass({product:'Baking soda',amount:1,unit:'tsp'})"),4.8);
