@@ -71,6 +71,33 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await panel.locator('button').tap();
    assert.match(await panel.locator('[role=status]').innerText(),/limit/);
    assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),saved);
+   await page.reload();
+   await page.locator('[data-tab="soak"]').tap();
+   await page.evaluate(data=>{
+    write(data);
+    $('soakForm').dispatchEvent(new CustomEvent('soak-saved',{detail:data.at(-2).id}));
+   },rows);
+   const card=page.locator('#savedSoakOutlook');
+   await card.waitFor({timeout:3000});
+   assert.match(await card.innerText(),/Next FC test/);
+   const review=card.getByRole('button',{name:'Review dose'});
+   await card.locator('summary').tap();
+   await card.locator('input').last().fill('11');
+   assert.ok(await review.isHidden());
+   await card.locator('input').last().fill('6');
+   const ounces=Number((await card.innerText()).match(/≈([\d.]+) fl oz/)[1]);
+   assert.ok(ounces>0);
+   await page.screenshot({path:path.join(root,'artifacts',engine+'-soak-plan.png')});
+   await page.evaluate(()=>{ $('fc').value='4'; });
+   await review.tap();
+   assert.match(await card.innerText(),/existing water entry/);
+   assert.equal(await page.locator('#doses .amount').count(),0);
+   await page.evaluate(()=>{ $('fc').value=''; });
+   await review.tap();
+   assert.equal(await page.locator('#doses .amount').count(),1);
+   assert.equal(Number(await page.locator('#doses .amount').inputValue()),ounces);
+   assert.equal(await page.locator('#doses .unit').inputValue(),'fl oz');
+   assert.equal(await page.evaluate(()=>localStorage.getItem('j365_spa_events_v2')),JSON.stringify(rows));
    assert.deepEqual(errors,[]);
    console.log('PASS '+engine+' calibrated post-soak calculator, no automatic dose');
   }finally{await browser.close();}

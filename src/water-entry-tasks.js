@@ -1,5 +1,6 @@
 // Owner task navigation around the existing form. Calculations, snapshots,
 // validation, persistence and the final single-save handler are unchanged.
+let reviewSoakDose;
 function setupWaterEntryTasks(){
   if(typeof document==='undefined'||!document.querySelector||guestPage())return;
   const form=$('chemistryForm'),tab=$('tab-chemistry');if(!form||$('waterEntryHeader'))return;
@@ -103,6 +104,13 @@ function setupWaterEntryTasks(){
   const quick=$('quickLogDose').onclick;$('quickLogDose').onclick=()=>{open('dose');quick();};
   const add=addDose;addDose=function(...args){if(mode===null)open(hasReadings()?'test':'dose');const result=add(...args),row=$('doses').lastElementChild;if(row&&!row.querySelector('.amount').value)untouchedRows.set(row,rowState(row));syncLayout();return result;};
   const confirmDose=confirmCalculatedDose;confirmCalculatedDose=function(...args){if(mode===null)open('test');const result=confirmDose(...args);syncLayout();return result;};
+  reviewSoakDose=({product,oz})=>{
+    if(dirty()||hasReadings()||mode!==null)return;
+    if(!(oz>0&&Number.isFinite(oz))||product?.family!=='hypochlorite')return;
+    open('dose');
+    addDose(productChoice(product),oz,'fl oz',product);
+    return true;
+  };
   const calc=calculate;calculate=function(...args){const result=calc(...args);syncLayout();return result;};
   const submit=form.onsubmit;form.onsubmit=function(e){const before=new Set(read().map(r=>r.id));const finish=()=>{if(read().some(r=>!before.has(r.id)))close();else syncLayout();};const result=submit.call(this,e);if(result?.then)return result.then(value=>{finish();return value;});finish();return result;};
   const set=setTab;setTab=function(target,...args){

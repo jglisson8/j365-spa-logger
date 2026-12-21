@@ -84,6 +84,61 @@ function postSoakPlan(events,p,now,next,residual,limits,profile){
  return {oz,peak,reserve:fcReserveAt(p,next,limits.lower),remaining,excess:remaining,expected,
   background:peak-remaining-expected,current:p.current,recovery:!!recovery,heavy:!!watch};
 }
+// Keep edits through the saved card's minute refresh. Never pass a future
+// end-of-soak estimate as the current FC for treatment.
+function savedSoakPlanner(card,soak){
+ const box=document.createElement('div');
+ box.innerHTML='<details><summary></summary><label>Next FC test (Mountain time)<input type="datetime-local"></label>'+
+  '<label>Target FC at test (ppm)<input type="number" step="0.1" inputmode="decimal"></label></details>'+
+  '<div></div><button class="secondary" type="button">Review dose</button>';
+ const [clock,target]=box.querySelectorAll('input'),label=box.querySelector('summary');
+ const output=box.querySelector('div'),button=box.querySelector('button');
+ let shown,initialized=false;
+ card.append(box);
+ function update(events,p,now,limits){
+  shown=null;button.hidden=true;
+  const latest=events.filter(e=>e.type==='soak'&&modelTime(e)!=null&&modelTime(e)<=now).sort(timelineOrder).at(-1);
+  box.hidden=!card.isConnected||latest?.id!==soak.id||now<modelTime(soak)+soak.duration_minutes*60000;
+  if(box.hidden)return;
+  if(!initialized){
+   const until=p?.supported_until??p?.horizon;
+   clock.value=SpaTime.input(until>now?Math.min(now+12*3600000,until):now+12*3600000);
+   target.value=$('targetFc').value;
+   initialized=true;
+  }
+  const product=productForRole('bleach'),next=SpaTime.parse(clock.value),goal=num(target.value);
+  label.textContent='Next FC test · '+(clock.value.replace('T',' ')||'Set time')+' · '+(target.value||'—')+' ppm';
+  const plan=postSoakPlan(events,p,now,next,goal,limits,product);
+  if(plan.reason){
+   output.textContent=plan.reason;
+   return;
+  }
+  const dose=plan.oz?product.name+' ≈'+plan.oz.toFixed(2)+' fl oz':'No additional bleach projected';
+  output.textContent=dose+' · FC at test ≈'+plan.expected.toFixed(1)+' ppm. '+
+   'Includes ≈'+plan.remaining.toFixed(1)+' ppm extra loss.'+
+   (plan.oz?' Follow the label. Verify FC after mixing and before use.':'');
+  if(plan.oz){
+   shown={product,oz:plan.oz};
+   button.hidden=false;
+  }
+ }
+ function refresh(){
+  const now=Date.now(),events=activeEvents().filter(e=>modelTime(e)==null||modelTime(e)<=now);
+  update(events,fcProjection(events,now),now,chartBounds('fc_ppm'));
+ }
+ box.oninput=refresh;
+ button.onclick=()=>{
+  const previous=shown;
+  refresh();
+  if(!shown)return;
+  if(JSON.stringify(previous)!==JSON.stringify(shown)){
+   output.textContent+=' Updated — review the new amount.';return;
+  }
+  if(!reviewSoakDose?.(shown))
+   output.textContent='Finish or clear your existing water entry first.';
+ };
+ return {id:soak.id,update};
+}
 function renderBatherPanel(panel,events,p,now){
  if(guestPage()||!events.some(e=>e.type==='soak'))return;
  const card=document.createElement('details');card.id='batherDemand';card.className='calcbox';

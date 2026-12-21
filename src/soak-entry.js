@@ -46,7 +46,8 @@ function setupSoakEntry(){
   result.id='savedSoakOutlook';result.hidden=true;result.setAttribute('role','status');
   form.before(result);
   let savedId=null;
-  function dismiss(){savedId=null;result.hidden=true;}
+  let planner;
+  function dismiss(){savedId=null;result.hidden=true;planner=null;}
   function showSaved(events,p,now){
     const soak=events.find(e=>e.id===savedId);
     const view=savedSoakOutlook(events,soak,p,now,limits);
@@ -60,11 +61,18 @@ function setupSoakEntry(){
       lines.push('No further use or doses'+(view.extended?' · Extrapolated':''));
     }else if(view.measured!=null)lines.push('Last measured FC: '+view.measured+' ppm');
     if(view.warning)lines.push(view.warning);
-    result.replaceChildren();
+    if(view.atFinish)lines.push('Dose check available after the soak ends.');
+    const summary=document.createElement('div');
+    if(result.firstChild)result.firstChild.replaceWith(summary);else result.append(summary);
     for(const line of lines){
       const el=document.createElement(line.startsWith('FC ')?'strong':'div');
-      el.textContent=line;result.append(el);
+      el.textContent=line;summary.append(el);
     }
+    if(planner?.id!==savedId){
+      result.replaceChildren(summary);
+      planner=savedSoakPlanner(result,soak);
+    }
+    planner.update(events,p,now,limits);
     result.hidden=false;
   }
   let projection,limits,highTest;
