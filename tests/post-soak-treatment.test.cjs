@@ -29,6 +29,8 @@ assert.ok(Math.abs(r.peak-r.background-r.excess-r.expected)<1e-7);
 const fit=c.p.recovery.fit;
 const survival=h=>Math.exp(-fit.normalK*h-(fit.k-fit.normalK)*(1-Math.exp(-fit.lambda*h))/fit.lambda);
 assert.ok(Math.abs(r.peak*survival(3)-r.expected)<1e-7);
+assert.ok(Math.abs(r.withoutDose-r.current*survival(3))<1e-7,'Compare at the same test time, including the recovery taper');
+assert.ok(Math.abs(r.withoutDose-run('chartProjectionValue(p,next)'))<1e-7);
 assert.ok(plan(1).oz<r.oz);
 c.p.excessDemand.ppm=99;
 assert.equal(plan().oz,r.oz,'Never add the displayed 12-hour figure on top of the curve');

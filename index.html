@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.116.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.117.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -3921,8 +3921,33 @@ function postSoakPlan(events,p,now,next,residual,limits,profile){
  const split=recovery?partitionFcLoss(p,now,next,peak,t=>forecast(peak,t)):null;
  if(recovery&&!split)return stop('Test FC again before planning recovery.');
  const remaining=split?.ppm??releasedSoakDemand(p,now,next);
- return {oz,peak,reserve:fcReserveAt(p,next,limits.lower),remaining,excess:remaining,expected,
+ return {oz,peak,withoutDose:chartProjectionValue(p,next),reserve:fcReserveAt(p,next,limits.lower),remaining,excess:remaining,expected,
   background:peak-remaining-expected,current:p.current,recovery:!!recovery,heavy:!!watch};
+}
+function postSoakComparison(plan){
+ const ppm=value=>'≈'+value.toFixed(1)+' ppm';
+ if(!Number.isFinite(plan.withoutDose))return 'FC at test '+ppm(plan.expected)+'.';
+ return 'At test: '+ppm(plan.withoutDose)+' without'+(plan.oz?' · '+ppm(plan.expected)+' with dose':' another dose')+'.';
+}
+// Re-read the timeline before handing off to the editable owner form.
+// Replacing the result also invalidates the old review action.
+function offerSoakReview(output,plan,product,recheck){
+ if(!plan.oz)return;
+ const button=document.createElement('button');
+ button.className='secondary';button.type='button';button.textContent='Review dose';
+ const signature=JSON.stringify([product,plan.oz]);
+ button.onclick=()=>{
+  if(!button.isConnected)return;
+  const fresh=recheck();
+  if(!fresh?.plan.oz)return;
+  if(signature!==JSON.stringify([fresh.product,fresh.plan.oz])){
+   output.prepend('Updated — review the new amount. ');return;
+  }
+  if(!reviewSoakDose?.({product:fresh.product,oz:fresh.plan.oz}))
+   output.prepend('Finish or clear your existing water entry first. ');
+ };
+ button.style.display='block';
+ output.append(button);
 }
 // Keep edits through the saved card's minute refresh. Never pass a future
 // end-of-soak estimate as the current FC for treatment.
@@ -3930,13 +3955,13 @@ function savedSoakPlanner(card,soak){
  const box=document.createElement('div');
  box.innerHTML='<details><summary></summary><label>Next FC test (Mountain time)<input type="datetime-local"></label>'+
   '<label>Target FC at test (ppm)<input type="number" step="0.1" inputmode="decimal"></label></details>'+
-  '<div></div><button class="secondary" type="button">Review dose</button>';
+  '<div></div>';
  const [clock,target]=box.querySelectorAll('input'),label=box.querySelector('summary');
- const output=box.querySelector('div'),button=box.querySelector('button');
- let shown,initialized=false;
+ const output=box.querySelector('div');
+ let initialized=false;
  card.append(box);
  function update(events,p,now,limits){
-  shown=null;button.hidden=true;
+  output.replaceChildren();
   const latest=events.filter(e=>e.type==='soak'&&modelTime(e)!=null&&modelTime(e)<=now).sort(timelineOrder).at(-1);
   box.hidden=!card.isConnected||latest?.id!==soak.id||now<modelTime(soak)+soak.duration_minutes*60000;
   if(box.hidden)return;
@@ -3954,29 +3979,17 @@ function savedSoakPlanner(card,soak){
    return;
   }
   const dose=plan.oz?product.name+' ≈'+plan.oz.toFixed(2)+' fl oz':'No additional bleach projected';
-  output.textContent=dose+' · FC at test ≈'+plan.expected.toFixed(1)+' ppm. '+
+  output.textContent=dose+'. '+postSoakComparison(plan)+' '+
    'Includes ≈'+plan.remaining.toFixed(1)+' ppm extra loss.'+
    (plan.oz?' Follow the label. Verify FC after mixing and before use.':'');
-  if(plan.oz){
-   shown={product,oz:plan.oz};
-   button.hidden=false;
-  }
+  offerSoakReview(output,plan,product,refresh);
+  return {plan,product};
  }
  function refresh(){
   const now=Date.now(),events=activeEvents().filter(e=>modelTime(e)==null||modelTime(e)<=now);
-  update(events,fcProjection(events,now),now,chartBounds('fc_ppm'));
+  return update(events,fcProjection(events,now),now,chartBounds('fc_ppm'));
  }
  box.oninput=refresh;
- button.onclick=()=>{
-  const previous=shown;
-  refresh();
-  if(!shown)return;
-  if(JSON.stringify(previous)!==JSON.stringify(shown)){
-   output.textContent+=' Updated — review the new amount.';return;
-  }
-  if(!reviewSoakDose?.(shown))
-   output.textContent='Finish or clear your existing water entry first.';
- };
  return {id:soak.id,update};
 }
 function renderBatherPanel(panel,events,p,now){
@@ -4002,21 +4015,24 @@ function renderBatherPanel(panel,events,p,now){
     '<button type="button" class="secondary">Check one dose</button><p role="status"></p>';
   const [clock,target]=box.querySelectorAll('input'),output=box.querySelector('[role=status]');
   box.oninput=()=>{output.textContent='';};
-  box.querySelector('button').onclick=()=>{
+  function checkPlan(){
    const time=Date.now(),current=activeEvents().filter(e=>modelTime(e)==null||modelTime(e)<=time),fc=fcProjection(current,time),product=productForRole('bleach');
    const next=SpaTime.parse(clock.value),limits=chartBounds('fc_ppm');
    const plan=postSoakPlan(current,fc,time,next,num(target.value),limits,product);
-   const reserve=next>time&&next-time<=86400000&&!fc?.loadWatch?fcReserveAt(fc,next,limits.lower):null;
+   const reserve=plan.reserve;
    const margin=reserve==null?'':' Without another dose: ≈'+fmt(Math.abs(reserve))+' ppm '+(reserve<0?'below':'above')+' the lower target at test.';
    if(plan.reason){output.textContent=plan.reason;return;}
    const dose=plan.oz?'One dose of '+product.name+': ≈'+fmt(plan.oz)+' fl oz · '+fmt(plan.oz*2)+' tbsp · '+(plan.oz/8).toFixed(3)+' cup.':'No additional bleach projected.';
-   const caution=plan.recovery?recoveryMessage(p.recovery):plan.heavy?'Heavy use · Recheck FC after mixing.':'';
+   const caution=plan.recovery?recoveryMessage(fc.recovery):plan.heavy?'Heavy use · Recheck FC after mixing.':'';
    output.style.whiteSpace='pre-line';
    output.textContent=[caution,dose,
-    'FC now ≈'+fmt(plan.current)+' → after mixing ≈'+fmt(plan.peak)+' → next test ≈'+fmt(plan.expected)+' ppm.',
+    'FC now ≈'+fmt(plan.current)+(plan.oz?' → after mixing ≈'+fmt(plan.peak):'')+' ppm.',postSoakComparison(plan),
     'Extra loss ≈'+fmt(plan.excess)+' ppm + normal loss ≈'+fmt(plan.background)+' ppm. Both included.',
     margin.trim(),'Follow the label. Verify FC after mixing and before use.'].filter(Boolean).join('\n');
-  };
+   offerSoakReview(output,plan,product,checkPlan);
+   return {plan,product};
+  }
+  box.querySelector('button').onclick=checkPlan;
  };
 }
 // Follow the logged curve: book the whole demand at entry and decay the residual.

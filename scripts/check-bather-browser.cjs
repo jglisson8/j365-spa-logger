@@ -29,6 +29,8 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await panel.locator('button').tap();
    const message=await panel.locator('[role=status]').textContent();
    assert.match(message,/fl oz/,message);
+   assert.match(message,/At test: ≈[\d.]+ ppm without · ≈[\d.]+ ppm with dose/);
+   assert.ok(await panel.getByRole('button',{name:'Review dose'}).isVisible());
    assert.match(message,/Without another dose: ≈[\d.]+ ppm (above|below) the lower target/,message);
    await panel.scrollIntoViewIfNeeded();
    await page.screenshot({path:path.join(root,'artifacts',engine+'-bather.png')});
@@ -67,6 +69,7 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await panel.locator('[role=status]').scrollIntoViewIfNeeded();
    await page.screenshot({path:path.join(root,'artifacts',engine+'-recovery-plan.png')});
    await panel.locator('input').last().fill('9');
+   assert.ok(await panel.getByRole('button',{name:'Review dose'}).isHidden());
    assert.equal(await panel.locator('[role=status]').textContent(),'');
    await panel.locator('button').tap();
    assert.match(await panel.locator('[role=status]').innerText(),/limit/);
@@ -85,6 +88,7 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await card.locator('input').last().fill('11');
    assert.ok(await review.isHidden());
    await card.locator('input').last().fill('6');
+   assert.match(await card.innerText(),/At test: ≈[\d.]+ ppm without · ≈[\d.]+ ppm with dose/);
    const ounces=Number((await card.innerText()).match(/≈([\d.]+) fl oz/)[1]);
    assert.ok(ounces>0);
    await page.screenshot({path:path.join(root,'artifacts',engine+'-soak-plan.png')});
