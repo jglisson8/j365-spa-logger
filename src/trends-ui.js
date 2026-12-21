@@ -121,6 +121,7 @@ function setupTrendScreen(){
   #chartViewer #expandedChart .chart-key[open]:has(.trend-stats-panel[open]) .key-items{max-height:40dvh;overflow-y:auto}
   #waterInsights{background:#122731;border:1px solid #304d56;border-radius:13px;margin:9px 0;padding:0 12px}
   #waterInsights summary{color:#a1ead9;font-size:14px;cursor:pointer;padding:12px 0;min-height:44px}
+  #waterInsights .activity-accuracy>div,
   #waterInsights>div>div{display:grid;grid-template-columns:1fr auto;gap:3px 8px;border-top:1px solid #304d56;padding:10px 0;font-size:14px}
   #waterInsights b{font-variant-numeric:tabular-nums;color:#a1ead9}
   #waterInsights small{grid-column:1/-1;font-size:12px;color:#b3c9d3;line-height:1.45}
