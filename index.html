@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.113.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.114.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -2268,7 +2268,7 @@ function heavySoakMessage(w){
 // confirming gap still belongs to recovery, not to idle-rate calibration.
 function recoveryPair(events,a,b,fill,maxHours){
  const start=modelTime(a),end=modelTime(b),hours=(end-start)/3600000;
- if(hours<2||hours>maxHours||[a,b].some(e=>e.fc_ppm<FC_EXTRA.minResidual||
+ if(hours<2||hours>maxHours||[a,b].some(e=>e.estimated||e.approximate||e.fc_ppm<FC_EXTRA.minResidual||
     ['left_open','blown_open'].includes(e.cover_condition))||conditionTransition(events,a,b)||
     tabletOverlap(events,start,end,fill).length)return null;
  if(events.some(e=>e.type==='soak'&&effectiveModelFill(e,events)===fill&&modelTime(e)<start&&
@@ -2296,9 +2296,12 @@ function recoveryCheck(pair,a,b,k){
   FC_EXTRA.doseTolerance*added);
  const loss=a.fc_ppm+pair.doses.reduce((s,d)=>s+d.ppm,0)-expected;
  const gap=expected-b.fc_ppm;
- // Demand evidence, not a significance test: a nearly flat interval or
- // dose-dominated uncertainty cannot establish a return to background.
- return {expected,tolerance,gap,normal:loss>tolerance&&Math.abs(gap)<=tolerance};
+ // recoveryPair already checked dose-adjusted mass balance. More FC than
+ // predicted argues against excess demand, not for an accurate idle rate.
+ // Require a resolvable expected loss even for this one-sided comparison.
+ const informative=loss>tolerance;
+ return {expected,tolerance,gap,noExcess:informative&&gap<=tolerance,
+  matchesBackground:informative&&Math.abs(gap)<=tolerance};
 }
 function recoveryState(events,end,fill,start=end){
  if(!events.some(e=>e.water_appearance&&e.water_appearance!=='clear'))return null;
@@ -2330,9 +2333,10 @@ function recoveryState(events,end,fill,start=end){
   }
   if(!state.tracksDemand||state.completedAt)continue;
   if(e.type==='water_change'||e.type==='water_top_off'||isCondition(e)||e.type==='soak'||
-     e.type==='chemistry'&&(e.fc_ppm<FC_EXTRA.minResidual||e.cc_ppm>.5||isStripParameter(e,'fc_ppm'))){
-   state.matches=0;state.demand='uncertain';
-   if(e.type!=='chemistry')a=null;
+     e.type==='chemistry'&&(e.fc_ppm<FC_EXTRA.minResidual||e.cc_ppm>.5||isStripParameter(e,'fc_ppm')||
+       Number.isFinite(e.fc_ppm)&&(e.estimated||e.approximate))){
+   state.matches=0;state.demand='uncertain';state.check=null;
+   if(e.type!=='chemistry'||!Number.isFinite(e.fc_ppm))a=null;
   }
   if(e.type!=='chemistry'||!Number.isFinite(e.fc_ppm))continue;
   const pair=a&&recoveryPair(events,a,e,fill,FC_EXTRA.maxHours);
@@ -2341,11 +2345,14 @@ function recoveryState(events,end,fill,start=end){
    state.check=check;
    if(check&&check.gap>check.tolerance){
     state.matches=0;state.demand='elevated';lastSupport=t;
-   }else if(check?.normal&&!(e.cc_ppm>.5)){
+   }else if(check?.noExcess&&!(e.cc_ppm>.5)&&!(a.cc_ppm>.5)){
     state.matches++;state.demand='recovering';lastSupport=t;
     if(state.matches>=2){state.demand='normal';state.completedAt=t;}
    }else{state.matches=0;state.demand='uncertain';}
-  }else if(a&&t-modelTime(a)>=2*hour){state.matches=0;state.demand='uncertain';}
+  }else if(a&&(t-modelTime(a)>=2*hour||e.fc_ppm>a.fc_ppm+FC_UNCERTAINTY.measurement_ppm||
+    t===modelTime(a)||e.condition_conflicts?.length)){
+   state.matches=0;state.demand='uncertain';state.check=null;
+  }
   a=e;
  }
  if(state&&!state.completedAt&&end-(lastSupport??state.since)>FC_EXTRA.maxHours*hour)state.demand='uncertain';
@@ -2636,7 +2643,9 @@ function recoveryAccuracyDetail(n){
 }
 function recoveryLabels(r){
  const title=s=>s[0].toUpperCase()+s.slice(1);
- return 'Water appearance: '+title(r.appearance)+' · Chlorine demand: '+title(r.demand??'uncertain');
+ const slower=r.matches>0&&r.check?.noExcess&&!r.check.matchesBackground;
+ return 'Water appearance: '+title(r.appearance)+' · Chlorine demand: '+title(r.demand??'uncertain')+
+  (slower?' · Less chlorine used than expected':'');
 }
 function recoveryMessage(r){
  const load=r.loadWatch?'Heavy use · '+(r.loadWatch.single===false?r.loadWatch.rolling+' bather-min in 24 h':r.loadWatch.minutes+' bather-min')+'. ':'';
