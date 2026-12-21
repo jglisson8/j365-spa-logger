@@ -13,7 +13,9 @@ function setupWaterEntryTasks(){
     const html=checkId?testForecastComparison(checkId):'';
     check.hidden=!html;
     if(!html){checkId=null;check.replaceChildren();return;}
+    const expanded=check.querySelector('details')?.open;
     check.innerHTML=html;
+    if(expanded)check.querySelector('details').open=true;
     const dismiss=document.createElement('button');
     dismiss.type='button';dismiss.className='secondary';dismiss.textContent='Dismiss';
     dismiss.onclick=()=>{checkId=null;refreshCheck();};
@@ -169,6 +171,9 @@ body.water-entry-open #savedForecastCheck{display:none!important}
 .app-ui .forecast-check th:first-child{text-align:left}
 .app-ui .forecast-check thead th{font-size:clamp(10px,3vw,13px);color:#bfd6df;font-weight:500}
 .app-ui .forecast-check small{display:block;margin-top:7px;color:#bfd6df}
+.app-ui .forecast-check details{margin:4px 0 0;padding:0;border:none}
+.app-ui .forecast-check summary{padding:10px 0;color:#9fe5da;cursor:pointer}
+.app-ui .forecast-check p{font-size:14px;margin:6px 0 12px;line-height:1.45}
 #waterEntryActions{margin:14px 0 4px}.water-task-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.water-task-actions button{margin:0;min-height:48px;font-size:15px}#waterEntryResume{width:100%;margin-top:10px}
 #waterEntryHeader{display:flex;gap:14px;align-items:center;position:sticky;top:0;z-index:5;background:#18313f;padding:10px 0;border-bottom:1px solid #35535f;margin-bottom:14px}#waterEntryHeader h2{margin:0;font-size:19px}#waterEntryHeader button{margin:0;min-height:44px}
 body.water-entry-open>.brand,body.water-entry-open>.status,body.water-entry-open>#spaContext,body.water-entry-open>#pwaStatus,body.water-entry-open>.tabs,body.water-entry-open #nextActions{display:none!important}

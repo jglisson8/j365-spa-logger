@@ -7,6 +7,21 @@ c.test.forecast_review=run('automaticForecastReview(test,history)');
 const frozen=JSON.stringify(c.test.forecast_review);
 const check=run('testForecastComparison(test.id,[...history,test])');
 assert.match(check,/Forecast.*Measured.*Difference/s);
+assert.match(check,/Forecast details.*FC · 2 h/s);
+c.samples=Array.from({length:4},(_,i)=>({
+ event:{...c.test,id:'trend-'+i,timestamp:'2026-10-01T0'+(2*i+1)+':00'},
+ anchor_time:Date.parse('2026-10-01T0'+2*i+':00-06:00'),error:-.4,predicted:2.6,observed:2.2,
+ uncertainty:{current_band:[2,3]},review_origin:'frozen'
+}));
+const detail=(modify='samples')=>run('forecastCheckDetail(samples[3],"fc_ppm","FC",1,'+modify+',history,"cycle")');
+assert.match(detail(),/Inside.*2.0–3.0 ppm.*high.*4/s);
+assert.doesNotMatch(detail('samples.slice(1)'),/high/);
+assert.doesNotMatch(detail('samples.map((r,i)=>i?r:{...r,error:.2})'),/high/);
+c.samples[3].uncertainty.current_band=[2.3,3];
+assert.match(detail(),/Below/);
+c.samples[3].uncertainty.lower_supported=false;
+assert.doesNotMatch(detail(),/Below|Inside/);
+assert.match(run('forecastCheckDetail(samples[3],"fc_ppm","FC",1,samples,[...history,...["06:00","06:30","07:00"].map(t=>({type:"chemical_addition",timestamp:"2026-10-01T"+t,fill_cycle_id:"cycle"}))],"cycle")'),/2 doses/);
 assert.match(check,/FC.*2\.2.*pH.*TA/s);
 assert.equal(run('testForecastComparison(test.id,[...history,{...test,measurement_method:"test_strip"}])'),'');
 assert.equal(run('testForecastComparison(test.id,[...history,{...test,fill_cycle_id:"other"}])'),'');

@@ -171,9 +171,15 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    }
    assert.ok(await check.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
    await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-forecast-check.png')});
+   await check.locator('summary').tap();
+   const contextText=await check.locator('details').innerText();
+   assert.match(contextText,/since sample.*doses/s);
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-forecast-detail.png')});
    await page.locator('[data-tab="history"]').tap();
    await page.locator('[data-history-id="'+retest.id+'"] summary').tap();
    assert.equal(await page.locator('#historySheet .forecast-check table').innerText(),table);
+   await page.locator('#historySheet .forecast-check summary').tap();
+   assert.equal(await page.locator('#historySheet .forecast-check details').innerText(),contextText);
    await page.locator('#historySheet .sheet-close').tap();
    await page.locator('[data-tab="chemistry"]').tap();
    await page.locator('#undoLastSave').tap();

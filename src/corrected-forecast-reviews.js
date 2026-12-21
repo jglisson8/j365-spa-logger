@@ -2,6 +2,47 @@
 // persist new events. var is intentional: model helpers can run during startup
 // before this generated block's position has been reached.
 var forecastReviewReplayState;
+function forecastCheckDetail(review,key,label,places,checks,events,fill){
+ const start=review.anchor_time,end=modelTime(review.event);
+ const minutes=Math.round((end-start)/60000);
+ const elapsed=[minutes>=60&&Math.floor(minutes/60)+' h',minutes%60&&minutes%60+' min'].filter(Boolean).join(' ')||'&lt;1 min';
+ const counts=new Map();
+ for(const e of events){
+  const t=modelTime(e);
+  if(!Number.isFinite(t)||t<start||timelineOrder(e,review.event)>=0||e.record_removal||
+     (e.fill_cycle_id&&e.fill_cycle_id!==fill))continue;
+  const kind=isCondition(e)?'setting change':e.type==='maintenance'&&e.custom_activity==='Standalone jets'?'jet session':
+   ({chemical_addition:'dose',soak:'soak',water_top_off:'top-off',water_change:'water change'})[e.type];
+  if(kind&&!(t===start&&(isCondition(e)||e.type==='water_change'&&e.full)))counts.set(kind,(counts.get(kind)||0)+1);
+ }
+ const lines=[...counts].map(([k,n])=>n+' '+k+(n===1?'':'s'));
+ const window=key==='fc_ppm'?review.uncertainty:key==='ph'?review.ph_interval:review.ta_interval;
+ const band=window?.current_band;
+ if(Array.isArray(band)&&band.length===2&&band.every(Number.isFinite)&&band[0]<=band[1]&&
+    window.ready!==false&&window.lower_supported!==false&&window.upper_supported!==false){
+  const position=review.observed<band[0]?'Below':review.observed>band[1]?'Above':'Inside';
+  const digits=position==='Inside'?places:Math.max(places,2);
+  lines.unshift(position+' forecast range '+band.map(n=>n.toFixed(digits)).join('–')+(key==='ph'?'':' ppm'));
+ }
+ // Descriptive streak only. Don't mix fills, horizon bands or recovery regimes.
+ const bandName=accuracyGroups([review],key).keys().next().value;
+ const candidates=bandName?checks.filter(r=>modelTime(r.event)<=end&&r.extrapolated===review.extrapolated&&
+   accuracyGroups([r],key).has(bandName)&&effectiveModelFill(r.event,events)===fill&&
+   fillAtTime(events,new Date(r.anchor_time).toISOString())===fill):[];
+ if(candidates.length>=4){
+  const groups=splitAccuracyChecks(events,key,candidates);
+  const peers=review.prediction_basis?.recovery_adjusted?groups.adjusted:groups.ordinary;
+  for(const [name,group] of accuracyGroups(peers,key)){
+   const last=[...group.values()].sort((a,b)=>a.t-b.t).slice(-4);
+   if(last.length!==4||last[3].r!==review)continue;
+   const errors=last.map(x=>Number(x.r.error.toFixed(places)));
+   const side=errors.every(n=>n>0)?'low':errors.every(n=>n<0)?'high':null;
+   if(side)lines.push('Forecast '+side+' in the last 4 checks ('+name.split(' · ').pop()+')');
+  }
+ }
+ return '<p><strong>'+label+' · '+elapsed+' since sample</strong>'+
+  (lines.length?'<br>'+lines.join(' · '):'')+'</p>';
+}
 // Use the pre-reading score, not the curve reanchored by this measurement.
 // Only the existing validator may authorize a corrected replay.
 function testForecastComparison(id,events=activeEvents()){
@@ -9,14 +50,15 @@ function testForecastComparison(id,events=activeEvents()){
  if(!test?.forecast_review||test.type!=='chemistry'||test.historical||test.record_removal||guestPage())return '';
  const at=modelTime(test),fill=effectiveModelFill(test,events);
  if(!Number.isFinite(at)||at>Date.now()||!fill||fillAtTime(events,test.timestamp)!==fill)return '';
- const rows=[],notes=[];
+ const rows=[],notes=[],details=[];
  for(const [key,label,places] of [['fc_ppm','FC',1],['ph','pH',2],['ta_ppm','TA',0]]){
   if(!Number.isFinite(test[key])||isStripParameter(test,key)||key==='ph'&&test.ph_bounds)continue;
-  const review=validForecastReviews(events,key).find(r=>r.event.id===id);
+  const checks=validForecastReviews(events,key),review=checks.find(r=>r.event.id===id);
   if(!Number.isFinite(review?.predicted)||review.observed!==test[key]||
      !Number.isFinite(review.anchor_time)||review.anchor_time>=at||
      fillAtTime(events,new Date(review.anchor_time).toISOString())!==fill)continue;
   const flags=[];
+  details.push(forecastCheckDetail(review,key,label,places,checks,events,fill));
   if(review.review_origin!=='frozen')flags.push('Replayed');
   if(review.prediction_basis?.conditional)flags.push('conditional');
   if(review.extrapolated)flags.push('extended');
@@ -30,7 +72,8 @@ function testForecastComparison(id,events=activeEvents()){
  return '<section class="forecast-check"><h3>Forecast vs. test</h3><table aria-label="Forecast at test time">'+
   '<thead><tr><th scope="col">Test</th><th scope="col">Forecast</th><th scope="col">Measured</th><th scope="col">Difference</th></tr></thead>'+
   '<tbody>'+rows.join('')+'</tbody></table><small>Measured − forecast · FC and TA in ppm</small>'+
-  (notes.length?'<small>'+notes.join(' · ')+'</small>':'')+'</section>';
+  (notes.length?'<small>'+notes.join(' · ')+'</small>':'')+
+  '<details><summary>Forecast details</summary>'+details.join('')+'</details></section>';
 }
 function correctedReviewPrefix(events,test){
  const ledger=events.acidAudit??events,byId=new Map(ledger.map(e=>[e.id,e])),excluded=new Set();
