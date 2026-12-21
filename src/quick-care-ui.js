@@ -195,13 +195,105 @@ function bindDosePreview(panel,profile,source){
   panel.refreshDosePreview=update;
   update();
 }
+// Replay the whole draft once, not the sum of independently predicted
+// endpoints. IDs exist only in this view; Save still owns the real ledger.
+function combinedDoseForecast(events,sample,doses,now=Date.now(),applyContext=null){
+  const stop=reason=>({reason});
+  if(doses.length<2)return stop('Enter two additions.');
+  if(doses.some(d=>!(d.amount>0&&d.amount<=100000)))return stop('Enter an amount for each addition.');
+  if(doses.some(d=>!Number.isFinite(modelTime(d))||modelTime(d)>now))
+    return stop('Check dose dates and times. Use completed additions only.');
+  const draft=doses.map((d,i)=>({...d,type:'chemical_addition',id:'draft-dose-'+String(i).padStart(4,'0'),
+    fill_cycle_id:fillAtTime(events,d.timestamp)})).sort(timelineOrder);
+  const start=modelTime(draft[0]),at=modelTime(draft.at(-1)),fill=draft[0].fill_cycle_id;
+  if(sample&&(!Number.isFinite(modelTime(sample))||modelTime(sample)>start))
+    return stop('Check dates: an addition is before the test.');
+  if(!fill||draft.some(d=>d.fill_cycle_id!==fill)||sample&&fillAtTime(events,sample.timestamp)!==fill)
+    return stop('A single known fill is needed for all entries.');
+  if(draft.some(d=>!['hypochlorite','bisulfate','bicarbonate','dichlor'].includes(d.product_profile?.family)||
+    !productDoseSupported(d)||(d.product_profile.family==='hypochlorite'||isDichlor(d)?
+      !(bleachDosePpm(d,events)?.ppm>0):!Number.isFinite(theoreticalTaChange(d,events)))))
+    return stop('Combined estimate unavailable for this product or unit.');
+  const past=acidEventSubset(events,e=>modelTime(e)==null||modelTime(e)<=at);
+  for(const d of draft){
+    if(!d.test_before_dose_id)continue;
+    const test=past.find(e=>e.id===d.test_before_dose_id);
+    if(!test||effectiveModelFill(test,past)!==fill||!(modelTime(test)<=modelTime(d)))
+      return stop('Check the linked test and dose times.');
+  }
+  if(sample){
+    const matching=past.find(e=>e.type==='chemistry'&&modelTime(e)===modelTime(sample)&&
+      Object.keys(sample).every(k=>JSON.stringify(e[k])===JSON.stringify(sample[k])));
+    if(past.some(e=>e!==matching&&e.type==='chemistry'&&modelTime(e)>=modelTime(sample)&&
+        (e.ph!=null||e.ph_bounds||e.ta_ppm!=null||e.fc_ppm!=null)))
+      return stop('Check overlapping tests before previewing.');
+    if(!matching){
+      const test={...sample,id:'draft-chemistry',type:'chemistry',fill_cycle_id:fill};
+      for(const d of draft)if(d.timestamp===test.timestamp)d.test_before_dose_id=test.id;
+      draft.unshift(test);
+    }
+  }
+  applyContext?.(draft);
+  freezeAcidDoseContexts(draft,past);
+  const rows=withOperatingConditions([...past,...draft].sort(timelineOrder));
+  const fc=fcProjection(rows,at),ph=balanceProjection(rows,'ph',at),ta=balanceProjection(rows,'ta_ppm',at);
+  const result={at,notes:[]};
+  const supported=p=>Number.isFinite(p?.current)&&!p.blocked&&!p.interruption;
+  const additions=draft.filter(d=>d.type==='chemical_addition');
+  const acid=additions.some(d=>d.product_profile.family==='bisulfate');
+  const duplicateTime=additions.some(d=>rows.some(e=>e.id!==d.id&&e.type==='chemical_addition'&&modelTime(e)===modelTime(d)));
+  if(duplicateTime&&acid)result.notes.push('Use distinct dose times to resolve pH order.');
+  else if(supported(ph)&&!ph.awaitingBound&&ph.pendingAcid==null&&
+      !ph.assumptions?.includes('Baking-soda pH effect awaiting calibration'))result.ph=ph.current;
+  else result.notes.push(ph.pendingAcid!=null?'Partial acid response · retest pH.':'Check pH and buffer readings.');
+  if(supported(ta))result.ta=ta.current;
+  else result.notes.push('Check TA baseline and dose limits.');
+  if(supported(fc)&&!fc.demandBalance)result.fc=fc.current;
+  else result.notes.push(fc?.demandBalance?'Unresolved chlorine demand · retest FC.':'Check FC baseline and decay history.');
+  if(ph.workingBound||ph.partialAcid?.scenario||[fc,ph,ta].some(p=>p?.tablet_context||p?.strip_anchor||p?.forecast_kind==='conditional'))
+    result.notes.push('Conditional estimate.');
+  if([fc,ph,ta].some(p=>at>p?.supported_until))result.notes.push('Extended forecast.');
+  if(acid&&additions.some(d=>d.product_profile.family==='bicarbonate'))result.notes.push('Acid and baking soda oppose each other.');
+  return result;
+}
+function combinedDraftText(rows,pending,events){
+  const doses=[...rows].map(row=>({
+    ...productIdentity(row.querySelector('.product').value,JSON.parse(row.dataset.productProfile||'null')),
+    timestamp:row.querySelector('.doseDate').value+'T'+row.querySelector('.doseTime').value,
+    amount:num(row.querySelector('.amount').value),unit:row.querySelector('.unit').value,
+    calculation:JSON.parse(row.dataset.calculation||'null'),test_before_dose_id:row.dataset.sourceTest
+  }));
+  if(pending){
+    const panel=$('calculatedDoseConfirm'),profile=panel._shortcutProfile;
+    if(!profile)return 'Check the selected product.';
+    doses.push({...productIdentity(productChoice(profile),profile),timestamp:$('calculatedAddedAt').value,
+      amount:num(pending.value),unit:$('calculatedActualUnit').value,calculation:panel._draftCalculation,
+      test_before_dose_id:panel._previewSource});
+  }
+  const m=calculatorMeasurements();
+  const sample=Object.keys(m).length?{...m,timestamp:timestamp($('chemistryForm'))}:null;
+  const plan=combinedDoseForecast(events,sample,doses,Date.now(),applyChemistryContext);
+  if(plan.reason)return plan.reason;
+  const values=[['FC',plan.fc,1],['pH',plan.ph,2],['TA',plan.ta,0]].filter(([,v])=>Number.isFinite(v))
+    .map(([key,v,n])=>key+' ≈'+v.toFixed(n)+(key==='pH'?'':' ppm'));
+  if(plan.ta>num($('bakingMaxTa').value)&&doses.some(d=>d.product_profile?.family==='bicarbonate')&&num($('bakingMaxTa').value)!=null)
+    plan.notes.push('Above TA ceiling.');
+  return ['After '+doses.length+' doses · '+SpaTime.input(plan.at).replace('T',' '),
+    values.join(' · '),plan.notes.join(' '),pending&&!$('actualDoseAdded')?.checked?'Includes unconfirmed amount.':'',
+    'Preview only. Add separately; never mix chemicals.'].filter(Boolean).join('\n');
+}
 function setupQuickCareUi(){
   if(typeof document==='undefined'||!document.querySelector||!$('chemistryForm'))return;
   // Staging replaces the calculator panel with an editable row. Read the
   // final row after its source test, product snapshot and date are attached.
   let stagedTimer;
+  const combined=document.createElement('div');
+  combined.id='combinedDosePreview';combined.className='rec';combined.hidden=true;
+  combined.setAttribute('role','status');combined.style.whiteSpace='pre-line';
+  $('doses').after(combined);
   function refreshStaged(currentEvents){
     clearTimeout(stagedTimer);
+    combined.hidden=true;
     if(guestPage())return;
     const rows=$('doses').children;
     if(!rows.length)return;
@@ -209,6 +301,15 @@ function setupQuickCareUi(){
     for(const row of rows){
       const effect=row.querySelector('.dose-effect');
       if(effect)effect.textContent=draftDoseEffect(row,events);
+    }
+    const pending=$('calculatedActualAmount');
+    if(rows.length+Number(!!pending)>1){
+      stagedTimer=setTimeout(()=>{
+        try{combined.textContent=combinedDraftText(rows,pending,events);}
+        catch{combined.textContent='Preview unavailable. Check dose details and timestamps.';}
+        combined.hidden=false;
+      },160);
+      return;
     }
     const row=rows[0];
     if(rows.length!==1||$('calculatedActualAmount'))return;
@@ -355,6 +456,7 @@ function setupQuickCareUi(){
     const existing=$('calculatedActualAmount'),result=confirmDose(product,...args);
     if(!existing&&$('calculatedActualAmount')){
       const panel=$('calculatedDoseConfirm');panel._shortcutProfile=profileForChoice(product);
+      panel._previewSource=args[2]?.id;
       if(!guestPage()&&['hypochlorite','bisulfate','bicarbonate'].includes(panel._shortcutProfile?.family))bindDosePreview(panel,panel._shortcutProfile,args[2]);
       const original=document.createElement('p');original.className='dose-origin';
       original.textContent='Suggested ≈'+doseShortcutLabel(args[0],args[1]);panel.querySelector('strong').after(original);
@@ -379,7 +481,7 @@ function setupQuickCareUi(){
   `;document.head.append(portions);
   $('chemistryForm').addEventListener('change',e=>{if(e.target.matches('.product'))refresh();});
   const updateEffect=e=>{
-    if(e.target.matches('.amount,.unit,.doseTime,.doseDate,.date,.time,#fc,#ph,#ta,#acidDrops,#targetPh,#cya,#borates,#bakingMode,#bakingTargetTa,#bakingTargetPh,#bakingMaxTa,#testSourceMode'))refreshStaged();
+    if(e.target.matches('.amount,.unit,.doseTime,.doseDate,.date,.time,#fc,#ph,#ta,#acidDrops,#targetPh,#cya,#borates,#bakingMode,#bakingTargetTa,#bakingTargetPh,#bakingMaxTa,#testSourceMode,#calculatedActualAmount,#calculatedActualUnit,#calculatedAddedAt,#actualDoseAdded,[id^="strip-"],#cc,#ch,#testTemperature,#waterAppearance,#waterOdor,#coverCondition,#coverOpenMinutes,#circulationMinutes'))refreshStaged();
   };
   for(const type of ['input','change'])$('chemistryForm').addEventListener(type,updateEffect);
   const renderBefore=render;render=function(...args){const result=renderBefore(...args);refresh();return result;};

@@ -53,7 +53,9 @@ function setupWaterEntryTasks(){
     suggestionHeading.hidden=recommendations.hidden;
     calcs.hidden=!(taylor||pending);
     baking.hidden=$('ta').disabled||!$('ta').value;
-    actualHeading.hidden=!rows;$('addDose').textContent=rows||pending?'+ Another chemical':'+ Enter a chemical addition';
+    actualHeading.hidden=!rows;
+    const addLabel=rows||pending?'+ Another chemical':'+ Enter a chemical addition';
+    if($('addDose').textContent!==addLabel)$('addDose').textContent=addLabel;
     $('entryReview').hidden=true;
     $('waterEntryTitle').textContent=readings&&(rows||pending)?'Test & dose':mode==='dose'?'Add chemicals':'Test water';
     $('waterEntryResume').hidden=!dirty();

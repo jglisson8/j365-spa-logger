@@ -126,6 +126,35 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
    await page.locator(effect).scrollIntoViewIfNeeded();
    await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-staged-bleach.png')});
    assert.equal(await page.evaluate(()=>JSON.stringify(read())),baseline);
+   await page.locator('#ph').selectOption('7.2');
+   await page.locator('#ta').fill('60');
+   await page.locator('#addDose').tap();
+   const second=page.locator('#doses .dose-row').last();
+   await second.locator('[data-dose-role="baking"]').tap({timeout:3500});
+   await second.locator('[data-solid-portion]').nth(1).tap();
+   const combined='#combinedDosePreview';
+   await expectPreview(combined,'FC ≈4.4');
+   await expectPreview(combined,'TA ≈71');
+   await second.locator('.amount').fill('1');
+   await expectPreview(combined,'TA ≈66');
+   await second.locator('.doseDate').fill('2026-11-19');
+   await expectPreview(combined,'before the test');
+   await second.locator('.doseDate').fill('2026-11-20');
+   await expectPreview(combined,'TA ≈66');
+   await page.locator(combined).evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+   const forecast=await page.locator(combined).innerText();
+   assert.ok(await page.locator(combined).evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+   await page.screenshot({path:path.join(root,'artifacts/browser',engine+'-combined.png')});
+   assert.equal(await page.evaluate(()=>JSON.stringify(read())),baseline);
+   await save.tap();
+   const totals=await page.evaluate(()=>{
+    const rows=activeEvents(),at=modelTime(rows.filter(e=>e.type==='chemical_addition').sort(timelineOrder).at(-1));
+    return [fcProjection(rows,at).current,balanceProjection(rows,'ta_ppm',at).current,read().length,balanceProjection(rows,'ph',at).current];
+   });
+   assert.equal(totals[2],JSON.parse(baseline).length+3);
+   assert.ok(forecast.includes('pH ≈'+totals[3].toFixed(2)));
+   assert.ok(forecast.includes('FC ≈'+totals[0].toFixed(1))&&forecast.includes('TA ≈'+Math.round(totals[1])));
+   assert.ok(await page.locator(combined).isHidden());
    await page.reload();
    await page.evaluate(()=>{
     write([{id:'acid-fill',type:'water_change',full:true,new_fill_cycle_id:'acid',gallons:395,

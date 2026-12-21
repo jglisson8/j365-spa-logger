@@ -73,7 +73,7 @@ function setupTestDoseUi(){
     decoratePending();for(const row of $('doses').children)decorateRow(row);
     const m=calculatorMeasurements(),hasTest=Object.keys(m).length>0,count=$('doses').querySelectorAll('.dose-row').length+Number(!!$('calculatedActualAmount'));
     setText(form.querySelector('button[type="submit"]'),hasTest?(count?'Save test + '+(count===1?'dose':'doses'):'Save test'):count?(count===1?'Save dose':'Save doses'):'Save entry');
-    setText($('addDose'),count?'+ Another dose':'+ Enter actual dose');
+    if(!$('waterEntryHeader'))setText($('addDose'),count?'+ Another dose':'+ Enter actual dose');
     setText($('entryReviewBody')?.querySelector('.help'),'Review your readings and actual additions. Nothing records until you press Save.');
   };
   const originalAdd=addDose;addDose=function(...args){const result=originalAdd(...args);refresh();return result;};
