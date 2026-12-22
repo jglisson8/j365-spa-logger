@@ -60,6 +60,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The Azure Ubuntu mirror repeatedly timed out on WebKit's large
+      # compiler dependencies. Keep Ubuntu's signed package indexes and
+      # change only the download host on this disposable runner.
+      - name: Use the primary Ubuntu archive for WebKit
+        if: matrix.browser == 'webkit'
+        run: |
+          for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+            if test -f "$source"; then
+              sudo sed -i -E 's|https?://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' "$source"
+            fi
+          done
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: npm run test:browser
         env:
