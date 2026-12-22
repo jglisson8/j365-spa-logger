@@ -47,13 +47,16 @@ function forecastDecayPrior(events,anchor,model){
  const basis=fcRateBasis([...rows.map(r=>({...r,weight:r.weight*.5})),...local,...extras],model.currentCya);
  if(!basis)return model;
  const strength=.5/(1+(basis.nearest??30)/10),fraction=n?strength/(n+strength):1;
- const k=n?(1-fraction)*model.k+fraction*basis.k:basis.k;
+ const unbounded=n?(1-fraction)*model.k+fraction*basis.k:basis.k;
+ const k=boundedSoakPrior(events,anchor,model,unbounded);
  const spread=basis.nearest==null||basis.nearest>5?2.5:1.75;
  const oldMin=Math.min(basis.k/spread,...rows.map(r=>r.k),...local.concat(extras).map(r=>r.k));
  const oldMax=Math.max(basis.k*spread,...rows.map(r=>r.k),...local.concat(extras).map(r=>r.k));
  const widen=(old,local)=>n?(1-fraction)*local+fraction*old:old;
  const context={kind:'fc',supplemental_pairs:extras.length,historical_pairs:rows.length,local_pairs:n,weight:fraction,bands:basis.bands,current_band:cya??null,estimated_band:model.currentCya?.estimated_decay_band??null};
- return {...model,k,minK:widen(oldMin,model.minK),maxK:widen(oldMax,model.maxK),maxHours:n?model.maxHours:Math.max(...rows.concat(local,extras).map(r=>Math.min(48,r.hours))),rate_basis:context,prior:n<FORECAST_PRIOR_FULL_WEIGHT_AT&&(rows.length||!n)?context:undefined};
+ if(k!==unbounded)context.soak_bound_adjustment={from:unbounded,to:k};
+ const minK=widen(oldMin,model.minK);
+ return {...model,k,minK:k===unbounded?minK:Math.min(k,minK),maxK:widen(oldMax,model.maxK),maxHours:n?model.maxHours:Math.max(...rows.concat(local,extras).map(r=>Math.min(48,r.hours))),rate_basis:context,prior:n<FORECAST_PRIOR_FULL_WEIGHT_AT&&(rows.length||!n)?context:undefined};
 }
 function forecastPhPrior(events,sample,local){
  const n=local.exact??local.rows?.filter(r=>!r.bounded).length??0;

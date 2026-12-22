@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.126.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.127.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -679,7 +679,7 @@ function bleachCalibration(events,model){
  for(const [key,pairs] of groups)groups.set(key,pairs.filter(p=>!fcRecoveryBetween(events,byId.get(p.before_id),byId.get(p.after_id))&&!tabletOverlap(events,modelTime(byId.get(p.before_id)),modelTime(byId.get(p.after_id)),effectiveModelFill(byId.get(p.before_id),events)).length));
  return groups;
 }
-function bleachCalibrationCore(events,model){const groups=new Map();if(model.intervals.length<2)return groups;for(const dose of events){const response=bleachDosePpm(dose,events),t=modelTime(dose),fill=effectiveModelFill(dose,events);if(!response||t==null||dose.historical||!fill)continue;const readings=events.filter(e=>e.type==='chemistry'&&!e.historical&&Number.isFinite(e.fc_ppm)&&modelTime(e)!=null&&effectiveModelFill(e,events)===fill).sort((a,b)=>modelTime(a)-modelTime(b)),before=readings.filter(e=>modelTime(e)<=t).at(-1),after=readings.find(e=>modelTime(e)>t);if(!before||!after||conditionTransition(events,before,after)||t-modelTime(before)>86400000||modelTime(after)-t<15*60000||modelTime(after)-t>2*3600000||events.some(e=>e.id!==dose.id&&fcDisturbance(e,modelTime(before),modelTime(after))))continue;const beforeModel=buildDecayModel(events,false,before.timestamp,'before'),afterModel=buildDecayModel(events,false,dose.timestamp);if(!(beforeModel.k>0&&afterModel.k>0))continue;const ratio=(after.fc_ppm*Math.exp(afterModel.k*(modelTime(after)-t)/3600000)-before.fc_ppm*Math.exp(-beforeModel.k*(t-modelTime(before))/3600000))/response.ppm;if(!Number.isFinite(ratio)||ratio<.25||ratio>1.5)continue;if(!groups.has(response.group))groups.set(response.group,[]);groups.get(response.group).push({ratio,dose_id:dose.id,before_id:before.id,after_id:after.id})}return groups}
+function bleachCalibrationCore(events,model){const groups=new Map();if(model.intervals.length<2)return groups;for(const dose of events){const response=bleachDosePpm(dose,events),t=modelTime(dose),fill=effectiveModelFill(dose,events);if(!response||t==null||uncertainFcInput(dose)||!fill)continue;const readings=events.filter(e=>e.type==='chemistry'&&!e.historical&&Number.isFinite(e.fc_ppm)&&modelTime(e)!=null&&effectiveModelFill(e,events)===fill).sort((a,b)=>modelTime(a)-modelTime(b)),before=readings.filter(e=>modelTime(e)<=t).at(-1),after=readings.find(e=>modelTime(e)>t);if(!before||!after||conditionTransition(events,before,after)||t-modelTime(before)>86400000||modelTime(after)-t<15*60000||modelTime(after)-t>2*3600000||[before,after].some(e=>uncertainFcInput(e)||isStripParameter(e,"fc_ppm")||e.cc_ppm>.5)||events.some(e=>conflictsWithBleachCheck(e,dose,before,after,events)))continue;const beforeModel=buildDecayModel(events,false,before.timestamp,'before'),afterModel=buildDecayModel(events,false,dose.timestamp);if(!(beforeModel.k>0&&afterModel.k>0))continue;const ratio=(after.fc_ppm*Math.exp(afterModel.k*(modelTime(after)-t)/3600000)-before.fc_ppm*Math.exp(-beforeModel.k*(t-modelTime(before))/3600000))/response.ppm;if(!Number.isFinite(ratio)||ratio<.25||ratio>1.5)continue;if(!groups.has(response.group))groups.set(response.group,[]);groups.get(response.group).push({ratio,dose_id:dose.id,before_id:before.id,after_id:after.id})}return groups}
 function delayedDemandLoss(remaining,tau,k,hours){if(!(hours>0&&remaining>0))return 0;const d=1-k*tau;return Math.abs(d)<1e-8?remaining*hours/tau*Math.exp(-k*hours):remaining*(Math.exp(-k*hours)-Math.exp(-hours/tau))/d}
 function fitDelayedPairs(pairs){
  const soaks=new Set(pairs.map(p=>p.soak_id)).size,span=pairs.length?Math.max(...pairs.map(p=>p.hours))-Math.min(...pairs.map(p=>p.hours)):0;
@@ -1602,7 +1602,7 @@ function calculatedCya(events,ts,phase='after'){
 function maintenanceContext(events,ts){const since=activities=>{const last=events.filter(e=>e.type==='maintenance'&&activities.includes(e.activity)&&compareSpa(e,ts)<=0).sort((a,b)=>compareSpa(b,a))[0];return last?{event_id:last.id,days:Math.max(0,(parseSpaTime(ts)-parseSpaTime(last.timestamp))/86400000),date_precision:last.date_precision||'exact',filter_set:last.filter_set??null}:null};return {rinse:since(['filter_rinse']),clean:since(['filter_clean']),installed:since(['filter_swap','filter_replace']),water_age_days:(parseSpaTime(ts)-parseSpaTime(events.filter(e=>e.type==='water_change'&&e.full&&compareSpa(e,ts)<=0).sort((a,b)=>compareSpa(b,a))[0]?.timestamp||ts))/86400000}}
 function buildDecayModel(events,includeHistorical=true,at=localNow(),phase='after',localCyaOnly=false,recoveryEvents=events){
   const points=events.filter(e=>e.type==='chemistry'&&Number.isFinite(e.fc_ppm)&&modelTime(e)!=null&&!e.historical?.analysis_excluded&&(includeHistorical||!e.historical)).sort((a,b)=>modelTime(a)-modelTime(b));
-  const intervals=[],supplementalIntervals=[],rejected=[];
+  const intervals=[],supplementalIntervals=[],soakBounds=[],rejected=[];
   for(let i=1;i<points.length;i++){
     const a=points[i-1],b=points[i],start=modelTime(a),end=modelTime(b),hours=(end-start)/3600000,fill=effectiveModelFill(a,events);
     let reason=!fill||fill!==effectiveModelFill(b,events)?'Unknown or different fill':hours<.5||hours>FC_EXTRA.maxHours?'Interval outside 0.5–72 hours':a.fc_ppm<=0||b.fc_ppm<=0?'Zero reading cannot fit logarithmic decay':null;
@@ -1622,7 +1622,10 @@ function buildDecayModel(events,includeHistorical=true,at=localNow(),phase='afte
     const cya=calculatedCya(events,a.timestamp,'before'),endCya=calculatedCya(events,b.timestamp,'before');
     if(cya.band!==endCya.band||cya.estimated_decay_band!==endCya.estimated_decay_band){rejected.push({a,b,reason:'CYA band changed during interval'});continue}
     if(supplemental){
-      const fit=!quality&&[cya,endCya].every(q=>!q.issues.length||q.estimated_decay_band!=null)&&supplementalDecay(events,a,b,disruptive,overlapping);
+      const supported=!quality&&[cya,endCya].every(q=>!q.issues.length||q.estimated_decay_band!=null);
+      const bound=supported&&soakDecayBound(events,a,b,disruptive,overlapping,cya);
+      if(bound){soakBounds.push(bound);continue;}
+      const fit=supported&&supplementalDecay(events,a,b,disruptive,overlapping);
       if(!fit){rejected.push({a,b,reason:'Uncertain dose, activity or extended interval'});continue}
       supplementalIntervals.push({a,b,hours,k:fit.k,weight:weight*fit.weight,doses:fit.doses,cyaBand:cya.band,...(cya.estimated_decay_band!=null?{estimatedCyaBand:cya.estimated_decay_band}:{}),supplemental:true});
       continue;
@@ -1634,7 +1637,7 @@ function buildDecayModel(events,includeHistorical=true,at=localNow(),phase='afte
   const same=eligible.filter(x=>currentCya.band!=null&&x.cyaBand===currentCya.band),neighbor=eligible.filter(x=>x.cyaBand!=null&&currentCya.band!=null&&Math.abs(x.cyaBand-currentCya.band)<=5);let usable=same.length>=2?same:neighbor.length>=2?neighbor:eligible;
   const env=environmentContext(events,at),contextRows=usable.filter(p=>contextMatches(environmentContext(events,p.a.timestamp),env)),contextVaries=new Set(usable.map(p=>JSON.stringify(environmentContext(events,p.a.timestamp)))).size>1;if(contextVaries&&contextRows.length>=3)usable=contextRows;
   const selection=(contextVaries&&contextRows.length>=3?'Temperature/filter context matched · ':'')+(primary.length?'':'Historical fallback · ')+(same.length>=2?'Matching CYA band':neighbor.length>=2?'Neighboring CYA bands':'Pooled fallback'),weight=usable.reduce((s,x)=>s+x.weight,0),k=weight?usable.reduce((s,x)=>s+x.k*x.weight,0)/weight:null;
-  return {intervals:usable,supplementalIntervals,eligibleIntervals:eligible,allEligibleIntervals:primary.length?primary:candidates,rejected,k,bands,currentCya,selection,evidence_tier:primary.length?'primary':'historical_fallback',depleted_readings:events.filter(e=>e.type==='chemistry'&&e.fc_ppm===0),minK:usable.length?Math.min(...usable.map(x=>x.k)):null,maxK:usable.length?Math.max(...usable.map(x=>x.k)):null,maxHours:usable.length?Math.max(...usable.map(x=>x.hours)):0,measured:usable.filter(x=>x.confirmed&&!x.ambiguous).length};
+  return {intervals:usable,supplementalIntervals,soakBounds,eligibleIntervals:eligible,allEligibleIntervals:primary.length?primary:candidates,rejected,k,bands,currentCya,selection,evidence_tier:primary.length?'primary':'historical_fallback',depleted_readings:events.filter(e=>e.type==='chemistry'&&e.fc_ppm===0),minK:usable.length?Math.min(...usable.map(x=>x.k)):null,maxK:usable.length?Math.max(...usable.map(x=>x.k)):null,maxHours:usable.length?Math.max(...usable.map(x=>x.hours)):0,measured:usable.filter(x=>x.confirmed&&!x.ambiguous).length};
 }
 function decayForecast(model,fc,hours){if(model.intervals.length<1||!(fc>0)||!(hours>0)||hours>model.maxHours)return null;return {estimate:fc*Math.exp(-model.k*hours),low:fc*Math.exp(-model.maxK*hours),high:fc*Math.exp(-model.minK*hours)}}
 function evaluateSavedForecast(record,events){const f=record.forecast_snapshot;if(!f)return null;const readings=events.filter(e=>e.type==='chemistry'&&!e.historical&&Number.isFinite(e.fc_ppm)&&modelTime(e)!=null&&effectiveModelFill(e,events)===record.fill_cycle_id&&modelTime(e)>=f.target_time).sort((a,b)=>modelTime(a)-modelTime(b));const observed=readings[0];if(!observed)return {status:'Waiting for a test at or after the forecast time'};if(tabletOverlap(events,f.start_time,modelTime(observed),record.fill_cycle_id).length)return {status:'Tablet dispensing overlaps; not scored as idle decay'};const hours=(modelTime(observed)-f.start_time)/3600000;if(hours>f.max_hours)return {status:'Test outside the fitted horizon; not scored'};const disturbed=events.some(e=>(isExposure(e)||['chemical_addition','soak','water_change','water_top_off'].includes(e.type))&&((modelTime(e)!=null&&modelTime(e)>=f.start_time&&modelTime(e)<modelTime(observed))||(modelTime(e)==null&&e.timestamp.slice(0,10)>=record.timestamp.slice(0,10)&&e.timestamp.slice(0,10)<=observed.timestamp.slice(0,10))));if(disturbed)return {status:'Intervening activity; not scored as idle decay'};const predicted=f.start_fc*Math.exp(-f.k*hours);return {status:'Exploratory comparison (unlogged activity still possible)',observed,predicted,error:observed.fc_ppm-predicted};}
@@ -6333,6 +6336,60 @@ function acidDoseCalibration(events,at=localNow(),profile=null){
 // dose to validate its own yield, or count these as undisturbed observations.
 // Provisional screening policy, not new chemical constants.
 const FC_EXTRA={maxHours:72,minDoseHours:4,doseTolerance:.15,weight:.5,minResidual:.2};
+function uncertainFcInput(e){
+ return e.historical||e.approximate||e.estimated||e.amount_estimated||e.estimated_amount||e.condition_conflicts?.length||modelTime(e)==null;
+}
+// Maximum compatible background k: give every dose its high-side yield,
+// allow for test noise, and assign ZERO loss to bathers. Positive demand
+// can only reduce k. Never feed this ceiling back as an idle measurement.
+function soakDecayBound(events,a,b,disruptive,overlapping,cya){
+ const start=modelTime(a),end=modelTime(b),fill=effectiveModelFill(a,events);
+ const baths=disruptive.filter(e=>e.type==='soak');
+ if(!baths.length||cya.band==null||end-start<FC_EXTRA.minDoseHours*3600000||
+    [a,b,...overlapping].some(uncertainFcInput)||[a,b].some(e=>e.cc_ppm>.5||e.fc_ppm<=FC_EXTRA.minResidual)||
+    events.some(e=>e.type==='maintenance'&&e.activity!=='inspection'&&modelTime(e)>start&&modelTime(e)<end))return null;
+ let last=start;
+ for(const s of baths.slice().sort(timelineOrder)){
+  const t=modelTime(s),finish=t+s.duration_minutes*60000;
+  if(!Number.isInteger(s.bathers)||s.bathers<1||!(s.duration_minutes>0)||typeof s.showered!=='boolean'||
+     t<last||finish>end-3*3600000||heavySoakWatch(events,t,fill)||
+     overlapping.some(d=>d.type==='chemical_addition'&&modelTime(d)>=t&&modelTime(d)<finish))return null;
+  last=finish;
+ }
+ const changes=disruptive.filter(e=>e.type!=='soak');
+ if(changes.some(isDichlor))return null;
+ const fit=supplementalDecay(events,a,b,changes,overlapping);
+ if(!fit)return null;
+ const noise=FC_UNCERTAINTY.measurement_ppm;
+ const upper=k=>(a.fc_ppm+noise)*Math.exp(-k*(end-start)/3600000)+fit.doses.reduce((v,d)=>
+  v+d.ppm*(1+FC_EXTRA.doseTolerance)*Math.exp(-k*(end-d.t)/3600000),0);
+ let lo=0,hi=1;
+ if(upper(hi)>=b.fc_ppm-noise)return null;
+ for(let i=0;i<48;i++){
+  const mid=(lo+hi)/2;
+  if(upper(mid)>b.fc_ppm-noise)lo=mid;else hi=mid;
+ }
+ return {a,b,maxK:hi,cyaBand:cya.band,fill,weight:fit.weight*FC_EXTRA.weight**baths.length};
+}
+// A single slower interval is not enough. Apply only the weaker of the two
+// most recent limits to the forecast prior, never to the independent fit.
+function boundedSoakPrior(events,anchor,model,k){
+ const bounds=model.soakBounds??[];
+ if(bounds.length<2||!(k>0)||!model.intervals.length)return k;
+ const fill=effectiveModelFill(anchor,events);
+ const pair=bounds.filter(r=>r.fill===fill&&r.cyaBand===model.currentCya.band&&modelTime(r.b)<=modelTime(anchor)&&
+   !conditionTransition(events,r.a,anchor)&&contextMatches(environmentContext(events,r.a.timestamp),environmentContext(events,anchor.timestamp))).slice(-2);
+ if(pair.length!==2||modelTime(pair[0].b)>modelTime(pair[1].a))return k;
+ const ceiling=Math.max(...pair.map(r=>r.maxK));
+ // Direct idle evidence supersedes older indirect constraints.
+ if(model.intervals.some(r=>modelTime(r.b)>modelTime(pair[0].b)&&r.k>ceiling))return k;
+ return k-Math.max(0,k-ceiling)*Math.min(...pair.map(r=>r.weight))/(1+model.intervals.length);
+}
+function conflictsWithBleachCheck(e,dose,before,after,events){
+ if(e.id===dose.id||!fcDisturbance(e,modelTime(before),modelTime(after)))return false;
+ return !isFcBalancingAddition(e)||uncertainFcInput(e)||!(e.amount>0&&e.unit)||
+  effectiveModelFill(e,events)!==effectiveModelFill(dose,events)||!Number.isFinite(theoreticalTaChange(e,events));
+}
 function supplementalDecay(events,a,b,disruptive,overlapping){
  const start=modelTime(a),end=modelTime(b),hours=(end-start)/3600000,fill=effectiveModelFill(a,events);
  if(hours>FC_EXTRA.maxHours||[a,b,...overlapping].some(e=>e.historical||e.condition_conflicts?.length||
@@ -6422,13 +6479,16 @@ function forecastDecayPrior(events,anchor,model){
  const basis=fcRateBasis([...rows.map(r=>({...r,weight:r.weight*.5})),...local,...extras],model.currentCya);
  if(!basis)return model;
  const strength=.5/(1+(basis.nearest??30)/10),fraction=n?strength/(n+strength):1;
- const k=n?(1-fraction)*model.k+fraction*basis.k:basis.k;
+ const unbounded=n?(1-fraction)*model.k+fraction*basis.k:basis.k;
+ const k=boundedSoakPrior(events,anchor,model,unbounded);
  const spread=basis.nearest==null||basis.nearest>5?2.5:1.75;
  const oldMin=Math.min(basis.k/spread,...rows.map(r=>r.k),...local.concat(extras).map(r=>r.k));
  const oldMax=Math.max(basis.k*spread,...rows.map(r=>r.k),...local.concat(extras).map(r=>r.k));
  const widen=(old,local)=>n?(1-fraction)*local+fraction*old:old;
  const context={kind:'fc',supplemental_pairs:extras.length,historical_pairs:rows.length,local_pairs:n,weight:fraction,bands:basis.bands,current_band:cya??null,estimated_band:model.currentCya?.estimated_decay_band??null};
- return {...model,k,minK:widen(oldMin,model.minK),maxK:widen(oldMax,model.maxK),maxHours:n?model.maxHours:Math.max(...rows.concat(local,extras).map(r=>Math.min(48,r.hours))),rate_basis:context,prior:n<FORECAST_PRIOR_FULL_WEIGHT_AT&&(rows.length||!n)?context:undefined};
+ if(k!==unbounded)context.soak_bound_adjustment={from:unbounded,to:k};
+ const minK=widen(oldMin,model.minK);
+ return {...model,k,minK:k===unbounded?minK:Math.min(k,minK),maxK:widen(oldMax,model.maxK),maxHours:n?model.maxHours:Math.max(...rows.concat(local,extras).map(r=>Math.min(48,r.hours))),rate_basis:context,prior:n<FORECAST_PRIOR_FULL_WEIGHT_AT&&(rows.length||!n)?context:undefined};
 }
 function forecastPhPrior(events,sample,local){
  const n=local.exact??local.rows?.filter(r=>!r.bounded).length??0;
