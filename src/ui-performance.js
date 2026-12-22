@@ -38,6 +38,9 @@ function setupUiPerformance(){
  buildDecayModel=uiPerformanceMemo('buildDecayModel',buildDecayModel);
  acidDoseCalibration=uiPerformanceMemo('acidDoseCalibration',acidDoseCalibration);
  validForecastReviews=uiPerformanceMemo('validForecastReviews',validForecastReviews);
+ reviewDigestMatches=uiPerformanceMemo('reviewDigestMatches',reviewDigestMatches);
+ historyReviewAvailability=uiPerformanceMemo('historyReviewAvailability',historyReviewAvailability);
+ historyPointsFor=uiPerformanceMemo('historyPointsFor',historyPointsFor);
  timestampCorrectedReview=uiPerformanceMemo('timestampCorrectedReview',timestampCorrectedReview);
  predictionErrorLearning=uiPerformanceMemo('predictionErrorLearning',predictionErrorLearning);
  automaticDosePairs=uiPerformanceMemo('automaticDosePairs',automaticDosePairs);

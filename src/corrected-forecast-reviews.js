@@ -2,6 +2,18 @@
 // persist new events. var is intentional: model helpers can run during startup
 // before this generated block's position has been reached.
 var forecastReviewReplayState;
+// A single in-memory set of historical reviews. No persisted results,
+// current forecasts or reuse across changes to the ledger or model inputs.
+var historyPointCache;
+function historyPointsFor(events){
+ if(!events.acidAudit||events.some(aerationSessionStart))return null;
+ const now=Date.now();
+ if(events.acidAudit.some(e=>modelTime(e)>now||[e.created_at,e.updated_at].some(t=>t&&parseSpaTime(t)>now)))return null;
+ const inputs=JSON.stringify([APP_VERSION,config,generalPatch,productPatch,events,events.acidAudit,
+  ['fcMinimum','phUpperThreshold','taLowerThreshold','taUpperThreshold'].map(id=>$(id)?.value)]);
+ if(historyPointCache?.inputs!==inputs)historyPointCache={inputs,byParameter:new Map()};
+ return historyPointCache.byParameter;
+}
 function forecastCheckDetail(review,key,label,places,checks,events,fill){
  const start=review.anchor_time,end=modelTime(review.event);
  const minutes=Math.round((end-start)/60000);
@@ -87,7 +99,43 @@ function correctedReviewPrefix(events,test){
  Object.defineProperty(prefix,'reviewExcludedIds',{value:excluded});
  return prefix;
 }
-function timestampCorrectedReview(test,events){
+// Older files hashed local date strings, prior to instant-aware ordering.
+// Use that order only for identity verification, never for model chronology.
+function legacyReviewOrder(a,b){
+ const rank=e=>e.type==='water_change'&&e.full?-1:e.type==='chemistry'?0:e.type==='chemical_addition'?2:1;
+ return a.timestamp.localeCompare(b.timestamp)||rank(a)-rank(b)||String(a.id).localeCompare(String(b.id));
+}
+function reviewDigestMatches(saved,prefix){
+ return saved.evidence_digest===forecastEvidenceDigest(prefix)||
+  saved.version===1&&saved.evidence_digest===forecastEvidenceDigest(prefix,legacyReviewOrder);
+}
+// Reconstruct membership as of save. Deleted/superseded events can prove
+// provenance here, but are never restored to the live forecast inputs.
+function historyReviewAvailability(active,test){
+ const cutoff=test.created_at&&parseSpaTime(test.created_at);
+ if(!Number.isFinite(cutoff)||cutoff>Date.now())return null;
+ const ledger=active.acidAudit??active,prior=[],later=[];
+ for(const x of ledger){
+  const created=x.created_at&&parseSpaTime(x.created_at);
+  if(Number.isFinite(created)&&created>cutoff)later.push(x);
+  else prior.push(x);
+ }
+ const replaced=new Set(prior.map(x=>x.supersedes_event_id).filter(Boolean));
+ const original=prior.filter(x=>!x.record_removal&&!replaced.has(x.id));
+ const old=original.filter(x=>timelineOrder(x,test)<0);
+ const ids=new Set(old.map(x=>x.id));
+ const edits=later.filter(x=>timelineOrder(x,test)<0||ids.has(x.supersedes_event_id));
+ // The legacy comparator placed every same-minute test before additions.
+ // Only an explicitly confirmed retest can reverse that ordering.
+ const confirmed=confirmedAcidRetestDoseId(test);
+ const reordered=confirmed&&test.forecast_review.version===1&&
+  old.some(x=>x.id===confirmed&&x.type==='chemical_addition'&&modelTime(x)===modelTime(test))&&
+  test.forecast_review.evidence_digest===forecastEvidenceDigest(original.filter(x=>legacyReviewOrder(x,test)<0),legacyReviewOrder);
+ if(!reordered&&(!edits.length||!reviewDigestMatches(test.forecast_review,old)))return null;
+ const available=Math.max(cutoff,...edits.map(x=>parseSpaTime(x.created_at)));
+ return available<=Date.now()?available:null;
+}
+function timestampCorrectedReview(test,events,pointOnly=false){
  const prefix=correctedReviewPrefix(events,test),at=modelTime(test);
  if(at==null||at>Date.now()||test.historical||!test.timestamp.includes('T'))return null;
  // A dose snapshot explicitly sourced from this held-out test cannot serve as
@@ -95,10 +143,12 @@ function timestampCorrectedReview(test,events){
  if(prefix.some(e=>e.type==='chemical_addition'&&[e.test_before_dose_id,e.source_test_id,e.calculation?.acid_response_correction?.test_id].some(id=>id&&prefix.reviewExcludedIds.has(id))))return null;
  const boundary=prefix.filter(e=>e.type==='water_change'&&e.full&&modelTime(e)<=at).sort(timelineOrder).at(-1);
  if(boundary&&test.fill_cycle_id&&test.fill_cycle_id!==boundary.new_fill_cycle_id)return null;
- const cache=forecastReviewReplayState.replayed,key=JSON.stringify([test,forecastEvidenceDigest(prefix),forecastEvidenceDigest(prefix.acidAudit)]);
+ const cache=forecastReviewReplayState.replayed,key=JSON.stringify([pointOnly,test,forecastEvidenceDigest(prefix),forecastEvidenceDigest(prefix.acidAudit)]);
  if(cache.has(key))return cache.get(key);
  cache.set(key,null); // Fail closed on accidental recursion; normal prefixes shrink.
- const review=automaticForecastReview(test,prefix);cache.set(key,review);return review;
+ // A historical replay needs a point and reference spread, not an invented
+ // original prediction interval or recursive refitting of every prior band.
+ const review=automaticForecastReview(test,prefix,pointOnly);cache.set(key,review);return review;
 }
 function setupCorrectedForecastReviewUi(){
  if(typeof window==='undefined'||typeof document.querySelector!=='function')return;
@@ -106,16 +156,21 @@ function setupCorrectedForecastReviewUi(){
  renderForecastChecks=function(events){
   previous(events);
   const panel=$('forecastChecks');if(!panel)return;
-  const counts=['fc_ppm','ph','ta_ppm'].map(key=>({key,n:automaticQuality(events,key).rows.filter(r=>r.review_origin==='timestamp_recalculated').length})).filter(x=>x.n);
+  const counts=['fc_ppm','ph','ta_ppm'].map(key=>({key,n:validForecastReviews(events,key).filter(r=>r.review_origin!=='frozen').length})).filter(x=>x.n);
   if(!counts.length)return;
   const note=document.createElement('p');note.className='help';note.id='correctedForecastChecks';
-  note.textContent='Timestamp-corrected replays: '+counts.map(x=>({fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[x.key])+' '+x.n).join(' · ')+'. Recalculated with the current model using only preceding events—not the original forecasts shown at the time. Original saved comparisons remain unchanged.';
+  note.textContent='Corrected history replays: '+counts.map(x=>({fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[x.key])+' '+x.n).join(' · ')+'. Recalculated with the current model from earlier events—not the original forecasts. Saved values are unchanged.';
   panel.prepend(note);
   for(const p of panel.querySelectorAll('p'))if(p.textContent.includes('their frozen provisional bands'))p.textContent=p.textContent.replace('their frozen provisional bands','their saved/recalculated bands');
  };
 }
 function collectForecastReviews(events,key){
  const outer=!forecastReviewReplayState;
+ const cache=outer&&historyPointsFor(events);
+ if(cache&&cache.has(key)){
+  const byId=new Map(events.map(e=>[e.id,e]));
+  return cache.get(key).map(row=>({...row,event:byId.get(row.event.id)}));
+ }
  if(outer)forecastReviewReplayState={replayed:new Map()};
  try{
   const replaced=new Set(events.map(e=>e.supersedes_event_id).filter(Boolean));
@@ -125,19 +180,36 @@ function collectForecastReviews(events,key){
   for(const e of active.filter(e=>e.type==='chemistry'&&e.forecast_review).sort(timelineOrder)){
    const saved=e.forecast_review,p=saved.parameters?.[key],at=modelTime(e);
    const moved=typeof saved.scored_at==='string'&&(saved.scored_at!==e.timestamp||Object.values(saved.parameters??{}).some(v=>Number.isFinite(v?.prediction_basis?.as_of)&&v.prediction_basis.as_of!==at));
+   if(!moved&&!p&&!saved.observation_digest&&!active.some(isCondition))continue;
    const prefix=active.filter(x=>timelineOrder(x,e)<0);
-   const changed=!moved&&saved.scored_at===e.timestamp&&(!p||p.observed===e[key])&&
-    (saved.observation_digest||prefix.some(isCondition))&&saved.evidence_digest!==forecastEvidenceDigest(prefix)&&
+   const matches=!moved&&reviewDigestMatches(saved,prefix);
+   const changed=!moved&&!matches&&saved.scored_at===e.timestamp&&(!p||p.observed===e[key])&&
+    (saved.observation_digest||prefix.some(isCondition))&&
     (saved.observation_digest??saved.evidence_digest)===forecastEvidenceDigest(prefix.filter(x=>!isCondition(x)));
+   let historyAt=null;
    if(!moved&&!changed){
-    if(p&&saved.scored_at===e.timestamp&&p.observed===e[key]&&saved.evidence_digest===forecastEvidenceDigest(prefix))rows.push({event:e,...p,review_origin:'frozen'});
-    continue;
+    if(!p||saved.scored_at!==e.timestamp||p.observed!==e[key])continue;
+    if(matches){
+     rows.push({event:e,...p,review_origin:'frozen'});
+     continue;
+    }
+    if(!Number.isFinite(e[key])||isStripParameter(e,key)||e.historical||key==='fc_ppm'&&e[key]<=0)continue;
+    historyAt=historyReviewAvailability(active,e);
+    if(historyAt==null)continue;
    }
-   const replay=timestampCorrectedReview(e,active),parameter=replay?.parameters?.[key];
+   const replay=timestampCorrectedReview(e,active,historyAt!=null);
+   const parameter=replay?.parameters?.[key];
    if(!parameter||!Number.isFinite(parameter.anchor_time)||parameter.anchor_time>=at)continue;
    const available=[at,...[e.created_at,e.updated_at].map(t=>t?parseSpaTime(t):null)].filter(Number.isFinite);
-   rows.push({event:e,...parameter,review_origin:moved?'timestamp_recalculated':'conditions_recalculated',original_scored_at:saved.scored_at,original_app_version:saved.app_version,recalculated_app_version:replay.app_version,recalculation_evidence_digest:replay.evidence_digest,recalculation_available_at:Math.max(...available)});
+   if(historyAt!=null){
+    const fill=effectiveModelFill(e,active);
+    if(!fill||fillAtTime(active,new Date(parameter.anchor_time).toISOString())!==fill||
+       active.some(x=>x.id!==e.id&&x.type==='chemistry'&&modelTime(x)===at&&Number.isFinite(x[key])))continue;
+    available.push(historyAt);
+   }
+   rows.push({event:e,...parameter,review_origin:moved?'timestamp_recalculated':changed?'conditions_recalculated':'history_recalculated',original_scored_at:saved.scored_at,original_app_version:saved.app_version,recalculated_app_version:replay.app_version,recalculation_evidence_digest:replay.evidence_digest,recalculation_available_at:Math.max(...available)});
   }
+  if(cache)cache.set(key,rows.map(row=>({...row})));
   return rows;
  }finally{if(outer)forecastReviewReplayState=null;}
 }

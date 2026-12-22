@@ -10,7 +10,7 @@ function stripProjectionRange(p,t){const scenarios=p?.strip_scenarios;if(!scenar
 function installStripModels(){
   const training=fn=>(events,...args)=>fn(stripTrainingEvents(events),...args);
   buildDecayModel=training(buildDecayModel);bleachCalibration=training(bleachCalibration);soakCoefficients=training(soakCoefficients);delayedSoakModel=training(delayedSoakModel);exposureFcFit=training(exposureFcFit);phGasFit=training(phGasFit);learnBalanceEffects=training(learnBalanceEffects);acidDoseCalibration=training(acidDoseCalibration);buildParameterFramework=training(buildParameterFramework);
-  const review=automaticForecastReview;automaticForecastReview=function(test,events){const clean=stripTrainingEvents([test])[0];return review(clean,events);};
+  const review=automaticForecastReview;automaticForecastReview=function(test,events,...options){const clean=stripTrainingEvents([test])[0];return review(clean,events,...options);};
   const fc=fcProjection,balance=balanceProjection;
   function project(original,events,key,now,args){const p=original(events,...args),fill=effectiveModelFill({timestamp:SpaTime.input(now)},events),latest=(field,cutoff=now)=>events.filter(e=>e.type==='chemistry'&&(Number.isFinite(e[field])||field==='ph'&&e.ph_bounds)&&modelTime(e)!=null&&modelTime(e)<=cutoff&&effectiveModelFill(e,events)===fill).sort(timelineOrder).at(-1),sample=latest(key);if(!sample)return p;
     const dependencies=[];if(isStripParameter(sample,key))dependencies.push({sample,key,r:stripReading(sample,key)});if(key==='ph'){const ta=latest('ta_ppm',modelTime(sample));if(ta&&isStripParameter(ta,'ta_ppm'))dependencies.push({sample:ta,key:'ta_ppm',r:stripReading(ta,'ta_ppm')});}if(!dependencies.length)return p;

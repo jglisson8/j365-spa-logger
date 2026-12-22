@@ -166,7 +166,7 @@ function waterInsightHtml(data){
   const name={fc_ppm:'FC',ph:'pH',ta_ppm:'TA'}[a.key],format=x=>x.toFixed(a.key==='ph'?2:1)+(a.key==='ph'?'':' ppm');
   row(name+' forecast error',format(a.recent),'Average absolute miss · '+a.band+' ahead · last '+a.count+' checks'+(a.previous==null?'.':'. Previous '+a.count+': '+format(a.previous)+'.'));
  }
- if(data.recovery)row('Recovery FC error',data.recovery.mae.toFixed(2)+' ppm',recoveryAccuracyDetail(data.recovery.count)+recoveryComparison(data.recovery));
+ if(data.recovery)row('Recovery FC error',data.recovery.mae.toFixed(2)+' ppm',recoveryAccuracyDetail(data.recovery.count,data.recovery.replays)+recoveryComparison(data.recovery));
  if(data.activity?.length){
   let heading='',body='';
   for(const row of data.activity){

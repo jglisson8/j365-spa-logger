@@ -5,6 +5,50 @@ c.history=[{id:'correction-fill',type:'water_change',timestamp:'2026-10-01T00:00
 c.test={id:'correction-original-test',type:'chemistry',timestamp:'2026-10-01T07:00',fc_ppm:2.2,ph:7.5,ta_ppm:110,fill_cycle_id:'cycle'};
 c.test.forecast_review=run('automaticForecastReview(test,history)');
 const frozen=JSON.stringify(c.test.forecast_review);
+// Backdated history is not a reason to score the old prediction as if the
+// dose were known. Prove the original ledger first, then hold the test out.
+c.saved={...c.test,created_at:'2026-10-01T13:01:00Z'};
+c.rinse={id:'late-rinse',type:'maintenance',activity:'filter_rinse',timestamp:'2026-10-01T06:30',created_at:'2026-10-01T13:02:00Z',fill_cycle_id:'cycle'};
+c.late={id:'late-bleach',type:'chemical_addition',product:'7.5% liquid bleach',amount:.5,unit:'cup',timestamp:'2026-10-01T05:15',created_at:'2026-10-01T14:00:00Z',fill_cycle_id:'cycle'};
+const auditRows=extra=>run('write([...history,saved,'+extra+']);validForecastReviews(activeEvents(),"fc_ppm")');
+const rinsed=auditRows('rinse')[0];
+assert.equal(rinsed?.review_origin,'history_recalculated');
+assert.equal(rinsed.predicted,c.saved.forecast_review.parameters.fc_ppm.predicted);
+const dosed=auditRows('rinse,late')[0];
+assert.equal(dosed.predicted,run('automaticForecastReview(saved,[...history,rinse,late]).parameters.fc_ppm.predicted'));
+assert.ok(dosed.predicted>rinsed.predicted);
+assert.equal(dosed.recalculation_available_at,Date.parse(c.late.created_at));
+assert.equal(run('predictionErrorLearning(fcProjection(activeEvents()),activeEvents(),"fc_ppm",Date.parse("2026-10-01T13:55Z")).checks'),0);
+assert.equal(run('predictionErrorLearning(fcProjection(activeEvents()),activeEvents(),"fc_ppm").checks'),1);
+assert.equal(auditRows('{...late,source_test_id:saved.id}').length,0);
+assert.equal(auditRows('{...late,created_at:undefined}').length,0);
+assert.equal(auditRows('{...late,product:"Unknown"}').length,0);
+assert.equal(auditRows('{...late,timestamp:"2026-10-01T08:00"}')[0].review_origin,'frozen');
+assert.equal(JSON.stringify(c.saved.forecast_review),frozen);
+// Recovery of a deleted input must never use that input in the new forecast.
+c.beforeDelete={...c.saved};
+c.tomb={id:'late-delete',type:'note',timestamp:c.rinse.timestamp,record_removal:true,supersedes_event_id:c.rinse.id,created_at:c.late.created_at};
+c.earlyRinse={...c.rinse,created_at:'2026-10-01T12:40:00Z'};
+c.beforeDelete.forecast_review=run('automaticForecastReview(saved,[...history,earlyRinse])');
+run('write([...history,earlyRinse,beforeDelete,tomb])');
+assert.equal(run('validForecastReviews(activeEvents(),"fc_ppm")[0]?.review_origin'),'history_recalculated');
+assert.equal(run('validForecastReviews(activeEvents(),"fc_ppm")[0].predicted'),rinsed.predicted);
+// Legacy timestamp ordering is an identity check, not a change of time zone.
+c.mixed=[...c.history,{id:'mixed-time',type:'note',timestamp:'2026-10-01T08:00Z'}];
+c.legacy={...c.saved,forecast_review:{...c.saved.forecast_review,version:1,evidence_digest:run('forecastEvidenceDigest(mixed,legacyReviewOrder)')}};
+assert.notEqual(c.legacy.forecast_review.evidence_digest,run('forecastEvidenceDigest(mixed)'));
+assert.equal(run('validForecastReviews([...mixed,legacy],"fc_ppm")[0].review_origin'),'frozen');
+assert.equal(run('validForecastReviews([...mixed,{...legacy,forecast_review:{...legacy.forecast_review,version:2}}],"fc_ppm").length'),0);
+c.sameMinute={...c.late,timestamp:c.saved.timestamp,created_at:'2026-10-01T13:00:00Z',product:'Leisure Time Spa Down',unit:'tbsp'};
+c.oldOrder={...c.saved,forecast_review:{...c.saved.forecast_review,version:1}};
+assert.equal(run('validForecastReviews([...history,sameMinute,oldOrder],"ta_ppm")[0].review_origin'),'frozen');
+assert.equal(run('(()=>{const prior=confirmedAcidRetestDoseId;try{confirmedAcidRetestDoseId=e=>e.id===oldOrder.id?sameMinute.id:null;return validForecastReviews([...history,sameMinute,oldOrder],"ta_ppm")[0]?.review_origin}finally{confirmedAcidRetestDoseId=prior}})()'),'history_recalculated');
+assert.equal(auditRows('late')[0].predicted,dosed.predicted);
+assert.equal(run('validForecastReviews(activeEvents(),"fc_ppm")[0].predicted'),dosed.predicted);
+assert.ok(auditRows('{...late,amount:.25}')[0].predicted<dosed.predicted);
+assert.equal(auditRows('{...late,created_at:"2026-10-06T00:00Z"}').length,0);
+assert.equal(auditRows('late,{...saved,id:"competing-test",forecast_review:null}').length,0);
+assert.equal(auditRows('late,{...history[0],id:"new-fill",timestamp:"2026-10-01T06:00",new_fill_cycle_id:"two",created_at:late.created_at}').length,0);
 const check=run('testForecastComparison(test.id,[...history,test])');
 assert.match(check,/Forecast.*Measured.*Difference/s);
 assert.match(check,/Forecast details.*FC · 2 h/s);

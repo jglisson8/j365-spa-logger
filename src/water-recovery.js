@@ -490,7 +490,7 @@ function splitAccuracyChecks(events,key,checks){
   const at=modelTime(r.event),marked=r.prediction_basis?.recovery_adjusted===true;
   const episode=waterRecovery(events,at,effectiveModelFill(r.event,events),r.anchor_time);
   if(!episode&&!marked){ordinary.push(r);continue;}
-  if(episode&&r.review_origin==='frozen'&&(!r.extrapolated||r.prediction_basis?.version===1)&&Number.isFinite(r.error)&&
+  if(episode&&['frozen','history_recalculated'].includes(r.review_origin)&&(!r.extrapolated||r.prediction_basis?.version===1)&&Number.isFinite(r.error)&&
      Number.isFinite(r.anchor_time)&&at>r.anchor_time&&r.observed>0&&!isStripParameter(r.event,key)&&!r.event.historical)
    (marked?adjusted:otherRecovery).push(r);
  }
@@ -515,7 +515,7 @@ function pairedRecoveryMiss(recent){
 }
 function recoveryAccuracy(rows){
  const recent=rows.slice(-20),count=recent.length;
- return {count,mae:count?recent.reduce((sum,r)=>sum+Math.abs(r.error),0)/count:null,paired:pairedRecoveryMiss(recent),windows:accuracyWindows(rows,'fc_ppm',true)};
+ return {count,replays:recent.filter(r=>r.review_origin==='history_recalculated').length,mae:count?recent.reduce((sum,r)=>sum+Math.abs(r.error),0)/count:null,paired:pairedRecoveryMiss(recent),windows:accuracyWindows(rows,'fc_ppm',true)};
 }
 function recoveryComparison({paired:p,count}){
  if(!p)return '';
@@ -523,8 +523,8 @@ function recoveryComparison({paired:p,count}){
  return ' · '+p.count+' matched check'+(p.count===1?'':'s')+' · '+(p.count===1?'miss':'average miss')+
   ': recovery '+p.adjusted.toFixed(2)+' vs normal '+p.normal.toFixed(2)+' ppm (lower is better)';
 }
-function recoveryAccuracyDetail(n){
- return n===1?'1 check · absolute miss':'Average absolute miss · '+n+' checks';
+function recoveryAccuracyDetail(n,replays=0){
+ return (n===1?'1 check · absolute miss':'Average absolute miss · '+n+' checks')+(replays?' · '+replays+' replayed':'');
 }
 function recoveryLabels(r){
  const title=s=>s[0].toUpperCase()+s.slice(1);
