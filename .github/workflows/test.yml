@@ -46,8 +46,13 @@ jobs:
         if: always()
         run: node scripts/report-qa-summary.cjs
   mobile-browser:
-    # Pin browser dependencies; the moving image timed out before tests ran.
+    # Playwright 1.65.1 Noble, matching package-lock.json. Update the digest
+    # with Playwright. Includes both browsers and native libraries so the
+    # release gate doesn't depend on live apt mirror throughput.
     runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --shm-size=1g
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -60,18 +65,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # The Azure Ubuntu mirror repeatedly timed out on WebKit's large
-      # compiler dependencies. Keep Ubuntu's signed package indexes and
-      # change only the download host on this disposable runner.
-      - name: Use the primary Ubuntu archive for WebKit
-        if: matrix.browser == 'webkit'
-        run: |
-          for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
-            if test -f "$source"; then
-              sudo sed -i -E 's|https?://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' "$source"
-            fi
-          done
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Verify pinned browser matches the installed Playwright package
+        run: node -e "require('node:fs').accessSync(require('playwright')['${{ matrix.browser }}'].executablePath(), require('node:fs').constants.X_OK)"
       - run: npm run test:browser
         env:
           QA_BROWSER: ${{ matrix.browser }}
