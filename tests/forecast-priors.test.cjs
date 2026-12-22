@@ -16,6 +16,28 @@ const transfer=events=>{
  return run('forecastPhPrior(transferRows,transferRows.at(-1),phGasFit(transferRows,transferRows.at(-1)))');
 };
 const base=transfer([initial]),idle=transfer([initial,ceiling]),aired=transfer([initial,currentJets,ceiling]);
+// Transferring a fit must not ignore repeated lower limits or score them as exact.
+const rate={covered:.001,air:.3,exact:1,seatFit:{index:1}};
+const limit={bounded:true,hours:24,air_by_exponent:[.25,.25,.25],y:.099,weight:.35};
+function retained(rows){c.fit={...rate,rows};return run('phTransferScale(fit)')}
+assert.equal(retained([]),1/3);
+assert.equal(retained([{...limit,y:.01}]),1/3);
+assert.equal(retained([{...limit,bounded:false}]),1/3);
+assert.ok(retained([limit,limit])>retained([limit]));
+assert.ok(retained([limit])>1/3&&retained([limit,limit])<1);
+assert.equal(retained([{...limit,y:.5}]),retained([limit]));
+assert.ok(retained([{...limit,weight:.175}])<retained([limit]));
+const priorLimit=test('old-limit',old.id,'2026-11-05T18:00',{ph_bounds:{operator:'>=',value:8}});
+const boundedStart={...initial,ph:undefined,ph_bounds:{operator:'>=',value:8}};
+function acrossFill(last,endpoint=priorLimit){
+ c.previous=[...history,endpoint];c.combined=[...c.previous,fresh,last];
+ return run('forecastPhPrior(combined,combined.at(-1),phGasFit(combined,combined.at(-1)))');
+}
+const fromLimit=acrossFill(boundedStart);
+const oldFit=run('phGasFit(previous,previous.at(-1))');
+assert.equal(fromLimit.covered,oldFit.covered*(oldFit.exact/(oldFit.exact+2)));
+assert.ok(acrossFill(initial).covered>fromLimit.covered);
+assert.equal(acrossFill(initial,{...priorLimit,measurement_sources:{ph:'test_strip'}}).covered,base.covered);
 assert.ok(idle.covered>base.covered,'8+ must constrain a transferred rate even with no exact local endpoint');
 assert.equal(idle.air,base.air);
 assert.ok(aired.air>base.air);

@@ -58,6 +58,29 @@ function forecastDecayPrior(events,anchor,model){
  const minK=widen(oldMin,model.minK);
  return {...model,k,minK:k===unbounded?minK:Math.min(k,minK),maxK:widen(oldMax,model.maxK),maxHours:n?model.maxHours:Math.max(...rows.concat(local,extras).map(r=>Math.min(48,r.hours))),rate_basis:context,prior:n<FORECAST_PRIOR_FULL_WEIGHT_AT&&(rows.length||!n)?context:undefined};
 }
+// Keep the existing two units of shrinkage toward zero. A lower limit
+// supports retaining the historical rate only to the extent needed to
+// explain that rise. Solve the weighted one-sided loss on a common scale,
+// preserving the fitted idle/jet split and never amplifying either rate.
+function phTransferScale(fit){
+ const n=fit.exact,base=n/(n+2),limits=[];
+ for(const r of fit.rows){
+  if(!r.bounded)continue;
+  const loss=fit.covered*r.hours+fit.air*r.air_by_exponent[fit.seatFit.index];
+  if(!(loss>0))continue;
+  const floor=Math.min(1,r.y/loss);
+  if(floor>base)limits.push({floor,weight:r.weight});
+ }
+ if(!limits.length)return base;
+ let lo=base,hi=1;
+ for(let i=0;i<40;i++){
+  const scale=(lo+hi)/2;
+  let gradient=(n+2)*scale-n;
+  for(const r of limits)gradient-=r.weight*Math.max(0,r.floor-scale);
+  if(gradient<0)lo=scale;else hi=scale;
+ }
+ return (lo+hi)/2;
+}
 function forecastPhPrior(events,sample,local){
  const n=local.exact??local.rows?.filter(r=>!r.bounded).length??0;
  if(local.ready&&local.independent&&n>=FORECAST_PRIOR_FULL_WEIGHT_AT)return local;
@@ -73,7 +96,10 @@ function forecastPhPrior(events,sample,local){
   // fit supports a direction more strongly than a magnitude. Use the new
   // fill's equilibrium and exposure rather than transferring an old pH.
   const seatFit=local.seatFit?.learned?local.seatFit:old.seatFit??{index:1,exponent:.5,learned:false};
-  const shrink=old.exact/(old.exact+2),weight=local.ready?.5/(n+.5):1;
+  // Do not stack inferred historical loss on an already bounded starting
+  // pH (including a reconstructed Taylor endpoint).
+  const shrink=Number.isFinite(sample.ph)?phTransferScale(old):old.exact/(old.exact+2);
+  const weight=local.ready?.5/(n+.5):1;
   // One numeric interval cannot separate idle loss from jet loss, but it
   // can nudge the overall prior rate without refitting both coefficients.
   const ratios=(local.rows??[]).filter(r=>!r.bounded&&!r.bleach).map(r=>{
