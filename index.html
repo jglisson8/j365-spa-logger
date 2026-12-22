@@ -178,7 +178,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.128.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.129.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -2414,7 +2414,7 @@ function recoveryDecayFit(events,latest,following,now,model,collectOnly=false,le
  const availablePairs=candidates.filter(r=>r.end>at-FC_EXTRA.maxHours*hour);
  const recent=availablePairs.filter(r=>r.hours<=24&&r.end-r.hours*hour>=at-48*hour);
  const pairs=availablePairs.filter(r=>!recent.length||recent.includes(r)||
-  r.hours>24&&r.end<=recent.at(-1).end&&r.end-r.hours*hour>=at-FC_EXTRA.maxHours*hour);
+  r.hours>24&&(r.end>recent.at(-1).end||r.end-r.hours*hour>=at-FC_EXTRA.maxHours*hour));
  for(const r of pairs)if(r.hours>24&&r.hours<=48)r.weight*=FC_EXTRA.weight;
  if(collectOnly)return pairs;
  if(!pairs.length)return from===episode.since&&latest.fc_ppm>=FC_EXTRA.minResidual&&
@@ -2423,7 +2423,17 @@ function recoveryDecayFit(events,latest,following,now,model,collectOnly=false,le
  for(const pair of pairs)pair.weight*=2**(-(last-pair.end)/(24*hour));
  // Half an idle interval of shrinkage. Never infer slower loss from cloudiness
  // or extrapolate an extreme single observation without a cap.
- const rate=(.5*model.k+pairs.reduce((s,r)=>s+r.weight*r.k,0))/(.5+pairs.reduce((s,r)=>s+r.weight,0));
+ let rate=(.5*model.k+pairs.reduce((s,r)=>s+r.weight*r.k,0))/(.5+pairs.reduce((s,r)=>s+r.weight,0));
+ const newest=pairs.at(-1),a=samples.find(e=>e.id===newest.from),b=samples.find(e=>e.id===newest.to);
+ const check=recoveryCheck(newest,a,b,model.k);
+ // After depletion, only a new, fully positive interval can support
+ // stronger onset. Discount the unresolved part of its signal and retain
+ // the existing cap. Do not fit the depleted gap or infer a dose from CC.
+ if(candidates.length===1&&newest.hours<=24&&b.cc_ppm>.5&&check?.gap>check?.tolerance&&
+    samples.some(e=>modelTime(e)<modelTime(a)&&modelTime(e)>=last-24*hour&&e.fc_ppm===0&&
+      !uncertainFcInput(e)&&!isStripParameter(e,'fc_ppm'))){
+  rate=Math.max(rate,model.k+(newest.k-model.k)*(1-check.tolerance/check.gap));
+ }
  if(!(rate>model.k))return null;
  const taper=recoveryTaper(pairs,model.k,events,fill);
  // A quick retest updates the concentration, not the age of the demand.
@@ -2437,9 +2447,18 @@ function recoveryDecayFit(events,latest,following,now,model,collectOnly=false,le
   previous=t;available=positive;
  }
  const feedback=learn?recoveryFeedback(events,pairs,samples):null;
- const excess=Math.min(3*model.k,(rate-model.k)*(feedback?.factor??1));
+ // Forecast weighting only. A first confirmation halves the excess;
+ // before that, soften a falling signal only with consecutive low CC
+ // and contiguous evidence. Appearance never selects the rate.
+ const prior=pairs.at(-2);
+ let remainingFraction=1;
+ if(episode.matches===1&&episode.demand==='recovering')remainingFraction=.5;
+ else if(episode.demand==='elevated'&&prior?.to===newest.from&&prior.k>newest.k&&
+   [a,b].every(e=>Number.isFinite(e.cc_ppm)&&e.cc_ppm<=.5)&&check?.gap>check?.tolerance)
+  remainingFraction=Math.max(.5,1-check.tolerance/check.gap);
+ const excess=remainingFraction*Math.min(3*model.k,(rate-model.k)*(feedback?.factor??1));
  const k=model.k+excess*Math.exp(-taper.lambda*active);
- return {count:pairs.length,pairs,k,normalK:model.k,...taper,feedback,expires:last+FC_EXTRA.maxHours*hour};
+ return {count:pairs.length,pairs,k,normalK:model.k,...taper,feedback,remainingFraction,expires:last+FC_EXTRA.maxHours*hour};
 }
 // Compare the uncorrected taper and ordinary decay on the same prefix.
 // Keep this independent of saved reviews (not available to guests) and
