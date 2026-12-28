@@ -10,7 +10,9 @@ const project=(rows,last=next)=>{
  assert.equal(JSON.stringify(c.rows),before);return p;
 };
 const baseline=project([b]),p=project([a,dose,fc,b]);
-assert.ok(p.current<baseline.current&&p.current>90,'A qualifying next-day TA drop should temper theory even with an intervening FC test');
+assert.equal(p.current,baseline.current,'A single qualifying drop cannot validate itself');
+const candidate=120+(baseline.current-120)*p.acid_response.candidate;
+assert.ok(candidate<baseline.current&&candidate>90,'Keep learning from the next-day TA test even with an intervening FC test');
 assert.equal(p.points[0].v,120);
 assert.equal(p.acid_response.intervals,1);
 const coarse=project([{...a,ta_ppm:130},{...dose,amount:4},b]);
@@ -26,6 +28,35 @@ assert.equal(project([a,{...dose,unit:'scoop'},b]).current,baseline.current);
 assert.equal(project([{...a,measurement_method:'test_strip'},dose,b]).current,baseline.current);
 assert.equal(project([a,dose,{...fc,type:'chemical_addition',product:'Baking soda',unit:'g',amount:10},b]).current,baseline.current);
 assert.equal(project([a,dose,{...b,timestamp:'2026-11-01T10:05'}]).current,baseline.current);
-assert.equal(project([a,dose,{...b,timestamp:'2026-11-01T11:00'}]).current<p.current,true);
+assert.ok(project([a,dose,{...b,timestamp:'2026-11-01T11:00'}]).acid_response.candidate>p.acid_response.candidate);
+function series(product,values,patch={}){
+ const items=[];
+ values.forEach((ta_ppm,i)=>{
+  const day='0'+(i+1);
+  items.push(event('sample'+i,day+'T09:00',{ta_ppm}));
+  items.push(event('dose'+i,day+'T09:01',{type:'chemical_addition',product,unit:'tbsp',amount:6,...patch}));
+ });
+ return project(items.slice(0,-1),items.at(-1));
+}
+const acid='Leisure Time Spa Down';
+const two=series(acid,[200,160,120]);
+assert.equal(two.acid_response.checks,1);
+assert.equal(two.acid_response.factor,1);
+const won=series(acid,[200,160,120,80]);
+assert.equal(won.acid_response.checks,2);
+assert.ok(won.acid_response.factor>1&&won.current<80-(120-baseline.current));
+assert.equal(series(acid,[200,160,120,80,60]).acid_response.factor,1,'A reversal suspends the correction');
+assert.equal(series(acid,[200,160,120,80],{amount_estimated:true}).acid_response.intervals,0);
+const soda=series('Baking soda',[40,90,140,190]);
+assert.ok(soda.baking_response.factor>1&&soda.current>190+34.4);
+const early=project([a,{...dose,timestamp:'2026-11-02T08:59'},b]);
+assert.equal(early.effects.intervals.length,0);
+assert.equal(early.points[0].v,120);
+assert.equal(project([a,dose,{...b,measurement_method:'test_strip'}]).acid_response.intervals,0);
+assert.equal(project([a,dose,b,{...b,id:'z-conflict',ta_ppm:110}]).acid_response.intervals,0);
+assert.equal(project([a,dose,b]).acid_response.candidate,p.acid_response.candidate);
+assert.equal(project([a,dose,{...fc,type:'chemical_addition',product:'HDX bleach',amount:.25,unit:'cup',strength_percent:7.5},b]).acid_response.intervals,0);
+assert.equal(project([a,dose,{...b,timestamp:'2026-11-01T10:16'}]).acid_response.intervals,1);
+assert.equal(project([a,dose,{...b,timestamp:'2026-11-01T10:15'}]).acid_response.intervals,0);
 assert.equal(project([a,dose,fc,b,event('reset','02T10:00',{ta_ppm:105})],{...next,timestamp:'2026-11-02T10:01'}).points[0].v,105);
 console.log('PASS: product-specific TA acid learning, independent test timing, mixing, isolation and retest reset');
