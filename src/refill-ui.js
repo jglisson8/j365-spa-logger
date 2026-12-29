@@ -7,6 +7,7 @@ function openAerationLogger(){
  const button=$('stopAeration').hidden?$('startAeration'):$('stopAeration');button.scrollIntoView?.({block:'center'});button.focus();
 }
 function refillStartupPlan(events,now=Date.now()){
+ if(drainedAt(events,now))return null;
  const fill=events.filter(e=>e.type==='water_change'&&e.full&&chartTime(e)<=now).sort(timelineOrder).at(-1);
  if(!fill)return null;
  const cohort=events.filter(e=>effectiveModelFill(e,events)===fill.new_fill_cycle_id&&chartTime(e)<=now).sort(timelineOrder);

@@ -20,7 +20,10 @@ function setupSoakAeration(){
   const controls=document.createElement('div');controls.id='aerationControls';controls.innerHTML='<p id="aerationActive" role="status"></p><button type="button" id="startAeration">Start aeration now</button><button type="button" id="stopAeration" hidden>Finish aeration now</button><details id="aerationOptions" class="optional"><summary>Aeration options</summary><label for="aerationSeatOverride">Aerating seats (optional)</label><input id="aerationSeatOverride" type="number" min="0.5" max="12" step="0.5"><label id="airOnOverrideLabel" for="airOnOverride">Actual air-on minutes (optional)</label><input id="airOnOverride" type="number" min="0" max="720" step="1"><div id="intendedAerationField"><label for="intendedAeration">Intended minutes (optional)</label><input id="intendedAeration" type="number" min="1" max="720" step="1"></div></details>';
   hint.after(controls);
   let clockTimer=null;
-  const active=()=>activeEvents().filter(aerationSessionStart).sort(timelineOrder).at(-1);
+  const active=()=>{
+    const last=activeEvents().filter(e=>aerationSessionStart(e)||GuestModelContext.isDrain(e)||e.type==='water_change'&&e.full).sort(timelineOrder).at(-1);
+    return aerationSessionStart(last)?last:null;
+  };
   const listeners=new Set();
   const update=()=>{
     const session=active(),isAeration=bathers.value==='0',now=Date.now(),elapsed=session?Math.max(0,Math.floor((now-modelTime(session))/1000)):0;
@@ -140,7 +143,7 @@ function setupAppWorkflow(){
       if(Number.isFinite(converted)&&converted>0){$('calculatedActualAmount').value=Number(converted.toFixed(4));$('calculatedActualUnit').value=u;}
     }
   };
-  const safeActivity=a=>a!=='water_change_full'&&[...$('maintenanceActivity').options].some(o=>o.value===a);
+  const safeActivity=a=>!['water_change_full','spa_drained'].includes(a)&&[...$('maintenanceActivity').options].some(o=>o.value===a&&!o.disabled);
   if(safeActivity(prefs.service)){$('maintenanceActivity').value=prefs.service;maintenanceUI();}
   const originalOpen=openExpandedChart;openExpandedChart=function(key,outlook=null){originalOpen(key,outlook);if(outlook)return;const preset=prefs.chartPresets?.[key],view=prefs.chartViews?.[key];if(['24h','7d','14d','Fill'].includes(preset))document.querySelector('[data-chart-preset="'+preset+'"]')?.click();else if(view&&Number.isFinite(view.start)&&Number.isFinite(view.end)&&view.end>view.start&&view.end-view.start<=366*86400000){$('chartStart').value=chartInputTime(view.start);$('chartEnd').value=chartInputTime(view.end);updateExpandedChart();}};
   document.querySelector('.chart-quick-controls').addEventListener('click',e=>{const preset=e.target.closest('[data-chart-preset]');if(!outlookView&&preset&&expandedChartKey){prefs.chartPresets={...prefs.chartPresets,[expandedChartKey]:preset.dataset.chartPreset};persist();}});

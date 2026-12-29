@@ -2,6 +2,19 @@
 // network, roles or write permissions. Never copy arbitrary nested objects.
 const GuestModelContext=(()=>{
  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ const isDrain=e=>e.type==='maintenance'&&e.activity==='custom'&&e.spa_drained===true;
+ // Compare effective records, not insertion order. A simultaneous full fill wins.
+ function drainedAt(events,at,time){
+  let drain=null,start,end;
+  for(const e of events){
+   const full=e.type==='water_change'&&e.full;
+   if(!full&&!isDrain(e))continue;
+   const t=time(e);if(t==null||!(t<=at))continue;
+   if(full){if(end==null||end<t)end=t;}
+   else if(start==null||start<t){drain=e;start=t;}
+  }
+  return end==null||start>end?drain:null;
+ }
  const pick=(value,keys)=>Object.fromEntries(object(value)?keys.filter(k=>['string','number','boolean'].includes(typeof value[k])&&(typeof value[k]!=='number'||Number.isFinite(value[k]))).map(k=>[k,value[k]]):[]);
  const bounds=v=>pick(v,['operator','value','minimum','maximum']);
  const profile=p=>{
@@ -40,6 +53,7 @@ const GuestModelContext=(()=>{
   // Custom user-written service strings remain private. The recognized jets
   // activity is a model input, not free-form notes or repair/audit history.
   if(e.type==='maintenance'&&e.custom_activity==='Standalone jets')v.custom_activity='Standalone jets';
+  if(isDrain(e))v.spa_drained=true;
   if(object(e.historical))v.historical=pick(e.historical,['status','import_id','exclude_from_training']);return v;
  }
  function config(c){
@@ -49,5 +63,5 @@ const GuestModelContext=(()=>{
   if(object(c?.source_water))v.source_water=pick(c.source_water,['schema_version','mode']);
   if(object(c?.refill_settings))v.refill_settings=pick(c.refill_settings,['cya','borates','post_acid_low','post_acid_high','seats','standalone_seats','acid_max_minutes']);return v;
  }
- return Object.freeze({event,profile,config});
+ return Object.freeze({event,profile,config,isDrain,drainedAt});
 })();

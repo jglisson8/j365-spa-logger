@@ -72,7 +72,7 @@ function uniqueAerationFinishes(events,ledger=events){
 }
 function elapsedAerationView(events,now){
  const ledger=events.acidAudit??events;
- const fills=events.filter(e=>e.type==='water_change'&&e.full).sort(timelineOrder);
+ const fills=events.filter(e=>e.type==='water_change'&&e.full||GuestModelContext.isDrain(e)).sort(timelineOrder);
  let changed=false;
  const result=events.map(e=>{
   const active=aerationSessionStart(e);

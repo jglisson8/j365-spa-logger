@@ -505,6 +505,19 @@ async function servePwaAsset(request) {
 // network, roles or write permissions. Never copy arbitrary nested objects.
 const GuestModelContext=(()=>{
  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ const isDrain=e=>e.type==='maintenance'&&e.activity==='custom'&&e.spa_drained===true;
+ // Compare effective records, not insertion order. A simultaneous full fill wins.
+ function drainedAt(events,at,time){
+  let drain=null,start,end;
+  for(const e of events){
+   const full=e.type==='water_change'&&e.full;
+   if(!full&&!isDrain(e))continue;
+   const t=time(e);if(t==null||!(t<=at))continue;
+   if(full){if(end==null||end<t)end=t;}
+   else if(start==null||start<t){drain=e;start=t;}
+  }
+  return end==null||start>end?drain:null;
+ }
  const pick=(value,keys)=>Object.fromEntries(object(value)?keys.filter(k=>['string','number','boolean'].includes(typeof value[k])&&(typeof value[k]!=='number'||Number.isFinite(value[k]))).map(k=>[k,value[k]]):[]);
  const bounds=v=>pick(v,['operator','value','minimum','maximum']);
  const profile=p=>{
@@ -543,6 +556,7 @@ const GuestModelContext=(()=>{
   // Custom user-written service strings remain private. The recognized jets
   // activity is a model input, not free-form notes or repair/audit history.
   if(e.type==='maintenance'&&e.custom_activity==='Standalone jets')v.custom_activity='Standalone jets';
+  if(isDrain(e))v.spa_drained=true;
   if(object(e.historical))v.historical=pick(e.historical,['status','import_id','exclude_from_training']);return v;
  }
  function config(c){
@@ -552,7 +566,7 @@ const GuestModelContext=(()=>{
   if(object(c?.source_water))v.source_water=pick(c.source_water,['schema_version','mode']);
   if(object(c?.refill_settings))v.refill_settings=pick(c.refill_settings,['cya','borates','post_acid_low','post_acid_high','seats','standalone_seats','acid_max_minutes']);return v;
  }
- return Object.freeze({event,profile,config});
+ return Object.freeze({event,profile,config,isDrain,drainedAt});
 })();
 
 // Guest authorization is additive. Existing owner APIs keep requireSession().
@@ -731,6 +745,7 @@ function guestConstruct(input,identity,events,config){
   if(!Number.isFinite(instant)||instant>now+60000||instant<now-48*3600000||instant<guestEpoch(g.starts_at)||instant>=guestEpoch(g.ends_at))guestFail('Record an activity within your access window and the last 48 hours');
   const local=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(instant).replace(' ','T');
   if(input.timestamp!==local)guestFail('Event time must match the Mountain-time instant');
+  if(input.type!=='remove'&&GuestModelContext.drainedAt(events,local,e=>e.timestamp?.slice(0,16)))guestFail('Spa drained at this time. Wait for a full refill.',403);
   const fill=events.filter(e=>e.type==='water_change'&&e.full&&String(e.timestamp)<=local).sort((a,b)=>String(b.timestamp).localeCompare(String(a.timestamp)))[0];
   const event={id:input.id,schema_version:2,app_version:'guest-2',type:input.type,timestamp:local,timestamp_instant:input.timestamp_instant,time_zone:'America/Denver',created_at:new Date().toISOString(),fill_cycle_id:fill?.new_fill_cycle_id??config.current_fill_cycle_id??null,guest_actor:{user_id:identity.user_id,...(g.auth_type==='invite'?{label:g.label,auth_type:'invite'}:{login:identity.user}),grant_id:g.id},guest_submission:guestStable(input)};
   if(input.supersedes_event_id){const prior=events.find(e=>e.id===input.supersedes_event_id);if(!prior||prior.guest_actor?.user_id!==identity.user_id||prior.guest_actor?.grant_id!==g.id||(input.type!=='remove'&&prior.type!==input.type)||prior.timestamp.slice(0,7)!==local.slice(0,7))guestFail('Only your own active entries from this access window can be corrected (within the same month)',403);event.supersedes_event_id=prior.id;event.correction_reason='Guest correction';if(input.type==='remove'){guestKeys(input,['id','type','timestamp','timestamp_instant','supersedes_event_id']);return {...event,type:'note',record_removal:true,removed_record:prior,notes:'Guest removed own accidental entry'};}}

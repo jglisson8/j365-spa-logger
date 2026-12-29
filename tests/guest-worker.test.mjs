@@ -12,6 +12,10 @@ assert.equal(guestPolicy({schema_version:1,grants:[grant]}).grants[0].user_id,17
 assert.throws(()=>guestPolicy({schema_version:1,grants:[{...grant,ends_at:grant.starts_at}]}));
 assert.throws(()=>guestPolicy({schema_version:1,grants:[{...grant,products:[{...grant.products[0],max_single_mL:0}]}]}));
 const sample=guestConstruct({...base,type:'chemistry',readings:{fc_ppm:'3',ph:'7.6'}},identity,[],config);
+const drained={...base,type:'maintenance',activity:'custom',custom_activity:'Spa drained',spa_drained:true,notes:'PRIVATE'};
+assert.equal(guestPublicEvent(drained).spa_drained,true);
+assert.equal(guestPublicEvent(drained).notes,undefined);
+assert.throws(()=>guestConstruct({...base,type:'chemistry',readings:{ph:'7.6'}},identity,[drained],config),/drained/);
 assert.equal(sample.measurement_method,'test_strip');assert.equal(sample.fc_ppm,3);assert.equal(sample.guest_actor.user_id,17);assert.equal(sample.fill_cycle_id,'fill1');assert.equal(guestStrip('ph','8.4').censored,true);
 for(const changes of [{fc_ppm:99},{historical:{status:'assumed_added'}},{product_profile:profile},{guest_actor:{user_id:1}},{type:'maintenance'},{timestamp:'2026-01-01T12:00'},{readings:{ph:'7.3'}}])assert.throws(()=>guestConstruct({...base,type:'chemistry',readings:{ph:'7.6'},...changes},identity,[],config));
 const dose=guestConstruct({...base,type:'chemical_addition',product_id:profile.id,amount:6,unit:'tsp'},identity,[],config);assert.equal(dose.amount,6);assert.equal(dose.unit,'tsp');assert.deepEqual(dose.product_profile,profile);

@@ -108,9 +108,11 @@
       <select id="maintenanceActivity">
         <option value="filter_rinse">Filter rinse</option><option value="filter_clean">Filter deep clean</option><option value="filter_swap">Filter swap</option><option value="filter_replace">Filter replacement</option>
         <option value="uv_bulb_replace">CLEARRAY UV bulb replacement</option><option value="quartz_sleeve_clean">Quartz sleeve cleaning</option><option value="quartz_sleeve_replace">Quartz sleeve replacement</option>
+        <option value="spa_drained">Drained · out of service</option>
         <option value="water_change_full">New fill (full water change)</option><option value="water_change_partial">Partial water change</option><option value="water_top_off">Water top-off</option>
         <option value="inspection">General inspection</option><option value="equipment_repair">Equipment repair</option><option value="equipment_replace">Equipment replacement</option><option value="custom">Other</option>
       </select>
+      <p class="help" id="drainHelp" hidden>Set the date and time the spa was emptied. Only service and repairs will be available until you record a full refill.</p>
       <div id="filterFields"><label>Filter set</label><select id="filterSet"><option>A</option><option>B</option><option>Unknown</option></select></div>
       <div id="waterFields" hidden><div class="two"><div><label>Gallons</label><input id="gallons" type="number" step="0.1" min="0"></div><div><label>Water source</label><select id="waterSource"><option value="unsoftened">Unsoftened</option><option value="softened">Softened</option><option value="mixed">Mixed</option><option value="unknown">Unknown</option></select></div></div></div>
       <div id="newFillFields" hidden>
@@ -178,7 +180,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.130.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.131.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -375,12 +377,20 @@ function calculate(){
 $('chemistryForm').onsubmit=e=>{e.preventDefault();const ts=timestamp(e.currentTarget),notes=text($('chemNotes').value),m=calculatorMeasurements();if(!$('acidDrops').disabled&&num($('acidDrops').value)!=null&&m.ph==null&&!m.ph_bounds){alert('Enter the measured pH with the acid-demand result.');return}if(Object.keys(m).length&&!findCalculatorTest(ts,m)&&!warnRepeatedTest(ts,m))return;const events=[];if(Object.keys(m).length&&!findCalculatorTest(ts,m))events.push({...base('chemistry',ts),...m,notes});for(const row of document.querySelectorAll('.dose-row')){const amount=num(row.querySelector('.amount').value);if(!(amount>0)){alert('Enter a positive dose amount or remove the row.');return}events.push({...base('chemical_addition',row.querySelector('.doseDate').value+'T'+row.querySelector('.doseTime').value),...productIdentity(row.querySelector('.product').value,row.dataset.productProfile?JSON.parse(row.dataset.productProfile):null),amount,unit:row.querySelector('.unit').value,notes,...(row.dataset.sourceTest?{test_before_dose_id:row.dataset.sourceTest}:{}),...(row.dataset.calculation?{calculation:JSON.parse(row.dataset.calculation),entry_source:'calculator_confirmed_actual'}:{})})}if(!events.length&&notes&&!findCalculatorTest(ts,m))events.push({...base('note',ts),notes});if(!events.length&&!findCalculatorTest(ts,m)){alert('Enter a measurement, addition, or note.');return}save(events,'Chemistry saved');document.querySelectorAll('#chemistryForm input:not(.date):not(.time)').forEach(x=>{if(x.id!=='targetFc')x.value=''});$('ph').value='';$('doses').innerHTML='';$('chemNotes').value='';calculate();fillNow()};
 
 function cleanerUI(){$('otherPurgeField').hidden=$('purgeProduct').value!=='other';$('otherShellCleanerField').hidden=$('shellCleaner').value!=='other'}
-function maintenanceUI(){const a=$('maintenanceActivity').value,g=$('gallons'),isNewFill=a==='water_change_full';$('filterFields').hidden=!a.startsWith('filter_');$('waterFields').hidden=!a.startsWith('water_');$('newFillFields').hidden=!isNewFill;$('equipmentFields').hidden=!['uv_bulb_replace','quartz_sleeve_clean','quartz_sleeve_replace','inspection','equipment_repair','equipment_replace'].includes(a);$('customFields').hidden=a!=='custom';$('saveMaintenance').textContent=isNewFill?'Start new fill cycle':'Save maintenance';if(isNewFill&&!g.value){g.value=VOLUME_GAL;g.dataset.defaulted='true'}else if(!isNewFill&&g.dataset.defaulted==='true'){g.value='';delete g.dataset.defaulted}cleanerUI()}
+function maintenanceUI(){const a=$('maintenanceActivity').value,g=$('gallons'),isNewFill=a==='water_change_full';$('filterFields').hidden=!a.startsWith('filter_');$('waterFields').hidden=!a.startsWith('water_');$('newFillFields').hidden=!isNewFill;$('equipmentFields').hidden=!['uv_bulb_replace','quartz_sleeve_clean','quartz_sleeve_replace','inspection','equipment_repair','equipment_replace'].includes(a);$('customFields').hidden=a!=='custom';$('saveMaintenance').textContent=isNewFill?'Start new fill cycle':'Save maintenance';if(isNewFill&&!g.value){g.value=VOLUME_GAL;g.dataset.defaulted='true'}else if(!isNewFill&&g.dataset.defaulted==='true'){g.value='';delete g.dataset.defaulted}$('drainHelp').hidden=a!=='spa_drained';if(a==='spa_drained')$('saveMaintenance').textContent='Mark spa as drained';cleanerUI()}
 $('maintenanceActivity').onchange=maintenanceUI;$('purgeProduct').onchange=cleanerUI;$('shellCleaner').onchange=cleanerUI;maintenanceUI();
 $('gallons').addEventListener('input',()=>delete $('gallons').dataset.defaulted);
 $('maintenanceForm').onsubmit=async e=>{
   e.preventDefault();
   const form=e.currentTarget,ts=timestamp(form),a=$('maintenanceActivity').value,notes=text($('maintenanceNotes').value),cost=num($('maintenanceCost').value),gallons=num($('gallons').value);
+  if(a==='spa_drained'){
+    const at=entryTime(ts),rows=activeEvents();
+    if(!Number.isFinite(at)||at>Date.now())return alert('Choose the actual drain date and time, not a future time.');
+    if(drainedAt(rows,at))return alert('Already drained at that time. Correct the existing entry in History.');
+    if(rows.some(e=>e.type==='water_change'&&e.full&&chartTime(e)===at))return alert('Choose a different time from the full refill.');
+    save([{...base('maintenance',ts),activity:'custom',custom_activity:'Spa drained',spa_drained:true,notes,cost}],'Maintenance saved');
+    form.reset();fillNow();maintenanceUI();return;
+  }
   if(a.startsWith('water_')&&!(gallons>0)){alert('Enter the gallons added or replaced (≈ is fine).');return}
   if(a==='water_change_full'){
     const previousFillId=fillAt(ts,spaEntryMetadata(ts).timestamp_instant),newFillId=`fill-${ts.slice(0,10)}-${id().slice(0,8)}`,source=$('waterSource').value,events=[];
@@ -850,7 +860,10 @@ function fcIncompleteSoak(events,soak,latest,points,model,historicalPrior){
  const missing=[modelTime(soak)==null?'time':null,!(soak.bathers>0)?'bather count':null,!(soak.duration_minutes>0)?'duration':null,typeof soak.showered!=='boolean'?'shower status':null].filter(Boolean);
  return fcInterrupted(events,soak,latest,points,model,historicalPrior,'Incomplete soak ('+missing.join(', ')+') invalidates the estimate after that point. Update the soak or log a new FC test.');
 }
+function drainedAt(events,now=Date.now()){return GuestModelContext.drainedAt(events,now,chartTime)}
+function pausedWater(key){return {key,drained:true,blocked:true,current:null,points:[],kind:'drained',forecast_kind:'unsupported',status:'Spa drained · forecasts paused until refill'};}
 function fcProjection(events,now=Date.now()){
+ if(drainedAt(events,now))return pausedWater('fc_ppm');
  const p=tabletFcProjection(events,now),fill=parameterFrameworkFill(events,now),recovery=waterRecovery(events,now,fill);
  if(!p)return p;
  const loadWatch=heavySoakWatch(events,now,fill);
@@ -1196,7 +1209,7 @@ function phSoakRange(p,t){
  const values=p.soak_scenarios.map(s=>s.blocked&&t>=s.horizon?null:balanceValue(s,t));
  return values.every(Number.isFinite)?[Math.min(...values),Math.max(...values)]:null;
 }
-function balanceProjection(events,key,now=Date.now()){return tabletBalanceProjection(events,key,now);}
+function balanceProjection(events,key,now=Date.now()){return drainedAt(events,now)?pausedWater(key):tabletBalanceProjection(events,key,now);}
 function balanceProjectionWithoutTablets(events,key,now=Date.now()){
  const base=balanceProjectionCore(events,key,now,'off');
  if(key!=='ph'||base.soak_range_start==null)return base;
@@ -2938,6 +2951,19 @@ function setupHistoryRecovery(){
 // network, roles or write permissions. Never copy arbitrary nested objects.
 const GuestModelContext=(()=>{
  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ const isDrain=e=>e.type==='maintenance'&&e.activity==='custom'&&e.spa_drained===true;
+ // Compare effective records, not insertion order. A simultaneous full fill wins.
+ function drainedAt(events,at,time){
+  let drain=null,start,end;
+  for(const e of events){
+   const full=e.type==='water_change'&&e.full;
+   if(!full&&!isDrain(e))continue;
+   const t=time(e);if(t==null||!(t<=at))continue;
+   if(full){if(end==null||end<t)end=t;}
+   else if(start==null||start<t){drain=e;start=t;}
+  }
+  return end==null||start>end?drain:null;
+ }
  const pick=(value,keys)=>Object.fromEntries(object(value)?keys.filter(k=>['string','number','boolean'].includes(typeof value[k])&&(typeof value[k]!=='number'||Number.isFinite(value[k]))).map(k=>[k,value[k]]):[]);
  const bounds=v=>pick(v,['operator','value','minimum','maximum']);
  const profile=p=>{
@@ -2976,6 +3002,7 @@ const GuestModelContext=(()=>{
   // Custom user-written service strings remain private. The recognized jets
   // activity is a model input, not free-form notes or repair/audit history.
   if(e.type==='maintenance'&&e.custom_activity==='Standalone jets')v.custom_activity='Standalone jets';
+  if(isDrain(e))v.spa_drained=true;
   if(object(e.historical))v.historical=pick(e.historical,['status','import_id','exclude_from_training']);return v;
  }
  function config(c){
@@ -2985,7 +3012,7 @@ const GuestModelContext=(()=>{
   if(object(c?.source_water))v.source_water=pick(c.source_water,['schema_version','mode']);
   if(object(c?.refill_settings))v.refill_settings=pick(c.refill_settings,['cya','borates','post_acid_low','post_acid_high','seats','standalone_seats','acid_max_minutes']);return v;
  }
- return Object.freeze({event,profile,config});
+ return Object.freeze({event,profile,config,isDrain,drainedAt});
 })();
 // Shared owner/guest presentation. Never duplicate form controls or event handlers.
 function mobileIcon(name){
@@ -3258,7 +3285,7 @@ body.app-ui{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.app-ui .bra
   // Browser/Android Back closes the top editor/chart first, including nested sheets.
   const dialogs=[...document.querySelectorAll('dialog')];let handlingBack=false;
   for(const dialog of dialogs){new MutationObserver(()=>{if(dialog.open&&!handlingBack&&history.state?.spaDialog!==dialog.id)history.pushState({...history.state,spaDialog:dialog.id},'');}).observe(dialog,{attributes:true,attributeFilter:['open']});dialog.addEventListener('close',()=>{if(!handlingBack&&history.state?.spaDialog===dialog.id)history.back();});dialog.addEventListener('cancel',e=>{if(history.state?.spaDialog===dialog.id){e.preventDefault();history.back();}});}
-  window.addEventListener('popstate',e=>{handlingBack=true;popping=true;for(const d of dialogs)if(d.open&&d.id!==e.state?.spaDialog)d.close();if(e.state?.spaDialog){const d=$(e.state.spaDialog);if(d&&!d.open)d.showModal();}if(e.state?.spaTab&&current!==e.state.spaTab)setTab(e.state.spaTab);queueMicrotask(()=>{handlingBack=false;popping=false;});});
+  window.addEventListener('popstate',e=>{handlingBack=true;popping=true;for(const d of dialogs)if(d.open&&d.id!==e.state?.spaDialog)d.close();if(e.state?.spaDialog&&!document.body.classList.contains('spa-drained')){const d=$(e.state.spaDialog);if(d&&!d.open)d.showModal();}if(e.state?.spaTab&&current!==e.state.spaTab)setTab(e.state.spaTab);queueMicrotask(()=>{handlingBack=false;popping=false;});});
   const settings=document.createElement('details');settings.id='appConnectionSettings';settings.className='optional';settings.innerHTML='<summary>App &amp; connection</summary><p class="help">App '+APP_VERSION+' · installs and offline data are specific to this device and browser.</p>';$('tab-maintenance').append(settings);settings.append($('backupStatus'));queueMicrotask(()=>{const help=$('pwaHelp');if(help){settings.append(help);help.style.display='block';}});
   renderHistoryTimeline();
 }
@@ -3739,7 +3766,8 @@ function setupServiceDashboard(){
     const recent=events.filter(e=>['maintenance','water_change','water_top_off'].includes(e.type)&&compareSpa(e,localNow())<=0).sort(timelineOrder).reverse().slice(0,5);
     board.innerHTML='<div class="service-title"><h2>Service</h2><button type="button" class="secondary" data-log-other>Log service</button></div>'+
       '<p class="help">Installed · <strong>'+esc(installedLabel)+'</strong></p>'+
-      '<div class="service-tasks">'+items.map(row).join('')+'</div>'+
+      (drainedAt(events)?'<button type="button" class="primary" data-service-log="water_change_full">Start new fill</button>':
+        '<div class="service-tasks">'+items.map(row).join('')+'</div><button type="button" class="secondary" data-drain>Mark spa as drained</button>')+
       '<details><summary>Recent service</summary>'+(recent.map(e=>'<p class="help">'+esc(e.timestamp.slice(0,10))+' · '+esc(activities.get(e.activity)||label(e))+(e.filter_set?' · '+esc(filterDisplayName(e.filter_set)):'')+'</p>').join('')||'<p>No service recorded.</p>')+'</details>';
   }
   let quickSelection=null;
@@ -3763,14 +3791,50 @@ function setupServiceDashboard(){
   form.addEventListener('reset',()=>{quickSelection=null;heading.textContent='Log service';});
   board.onclick=e=>{
     const button=e.target.closest('button');
-    if(button)openLog(button.dataset.serviceLog);
+    if(button)openLog(button.hasAttribute('data-drain')?'spa_drained':button.dataset.serviceLog);
   };
   const headerLog=$('headerMaintenance').querySelector('button');
   if(headerLog)headerLog.onclick=()=>openLog();
+  const status=document.createElement('div');status.id='drainStatus';status.setAttribute('role','status');
+  $('spaContext').before(status);
+  const needsWater=a=>a.startsWith('exposure_')||['water_top_off','water_change_partial'].includes(a);
+  const select=$('maintenanceActivity');
+  const unavailable=[...select.options].filter(o=>needsWater(o.value)||o.value==='spa_drained');
+  function updateDrain(){
+    const drain=drainedAt(activeEvents());
+    const entering=!!drain&&!document.body.classList.contains('spa-drained');
+    status.hidden=!drain;
+    document.body.classList.toggle('spa-drained',!!drain);
+    for(const b of document.querySelectorAll('.tabs button'))if(b.dataset.tab!=='maintenance')b.disabled=!!drain;
+    gear.disabled=!!drain;
+    for(const o of unavailable)o.hidden=o.disabled=!!drain;
+    if(!drain)return;
+    status.innerHTML='<strong>Drained · Out of service</strong><p class="help">Since '+esc(historyDay(drain)+' · '+historyClock(drain))+'. Log service below or start a new fill when refilled.</p>';
+    if(select.selectedOptions[0]?.disabled){
+      const state=appWorkflowState,clean=state.signature(form)===state.baselines.get(form);
+      select.value='inspection';maintenanceUI();
+      if(clean)state.baselines.set(form,state.signature(form));
+    }
+    for(const d of document.querySelectorAll('dialog[open]'))d.close();
+    if(service.hidden)setTab('maintenance');
+    if(entering&&!service.hidden)window.requestAnimationFrame?.(()=>window.scrollTo(0,0));
+  }
+  $('maintenanceActivity').addEventListener('change',()=>{
+    if($('maintenanceActivity').value==='water_change_full'&&drainedAt(activeEvents())){
+      $('purgeProduct').value=$('shellCleaner').value='none';cleanerUI();
+    }
+  });
+  form.addEventListener('submit',e=>{
+    const activity=$('maintenanceActivity').value;
+    if((!status.hidden&&select.selectedOptions[0]?.disabled)||(needsWater(activity)&&drainedAt(activeEvents(),entryTime(timestamp(form))))){
+      e.preventDefault();e.stopImmediatePropagation();alert('Spa drained at that time. Log a new full fill first.');
+    }
+  },true);
   const previousRender=render;
-  render=function(...args){const result=previousRender(...args);if(!service.hidden)refreshBoard();return result;};
+  render=function(...args){const result=previousRender(...args);updateDrain();if(!service.hidden)refreshBoard();return result;};
   const previousTab=setTab;
   setTab=function(tab,...args){
+    if(!status.hidden)tab='maintenance';
     const result=previousTab(tab,...args);
     gear.setAttribute('aria-pressed',String(tab==='settings'));
     if(tab==='maintenance')refreshBoard();
@@ -3779,6 +3843,11 @@ function setupServiceDashboard(){
   };
   const style=document.createElement('style');
   style.textContent=`
+  .spa-drained #spaContext,.spa-drained #tabletTracking{display:none!important}
+  body.app-ui.spa-drained .tabs,body.spa-drained #openSettings,body.spa-drained #runningJets{display:none!important}
+  body.app-ui.spa-drained{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  #drainStatus{padding:12px 14px;border:1px solid #446671;background:#132a36;border-radius:14px;margin:10px 0;color:#a5f2dc}
+  #drainStatus p{margin:5px 0 0}
   #openSettings{width:42px;min-width:42px;min-height:44px;padding:0;margin:0;background:transparent;color:#aadae1;font:24px system-ui;border:none}
   #openSettings[aria-pressed=true]{color:#87efd4;background:#20443f}
   .app-ui .tabs button[data-tab="maintenance"].active{background:#214940!important;color:#a5f2dc!important}
@@ -3800,6 +3869,7 @@ function setupServiceDashboard(){
   #maintenanceForm{scroll-margin-top:12px}
   `;
   document.head.append(style);
+  updateDrain();
 }
 // Invert the same entry jump + first-order delayed loss used by FC Trends.
 // No fitted rate or analysis row is written to the event ledger.
@@ -4541,7 +4611,10 @@ function setupSoakAeration(){
   const controls=document.createElement('div');controls.id='aerationControls';controls.innerHTML='<p id="aerationActive" role="status"></p><button type="button" id="startAeration">Start aeration now</button><button type="button" id="stopAeration" hidden>Finish aeration now</button><details id="aerationOptions" class="optional"><summary>Aeration options</summary><label for="aerationSeatOverride">Aerating seats (optional)</label><input id="aerationSeatOverride" type="number" min="0.5" max="12" step="0.5"><label id="airOnOverrideLabel" for="airOnOverride">Actual air-on minutes (optional)</label><input id="airOnOverride" type="number" min="0" max="720" step="1"><div id="intendedAerationField"><label for="intendedAeration">Intended minutes (optional)</label><input id="intendedAeration" type="number" min="1" max="720" step="1"></div></details>';
   hint.after(controls);
   let clockTimer=null;
-  const active=()=>activeEvents().filter(aerationSessionStart).sort(timelineOrder).at(-1);
+  const active=()=>{
+    const last=activeEvents().filter(e=>aerationSessionStart(e)||GuestModelContext.isDrain(e)||e.type==='water_change'&&e.full).sort(timelineOrder).at(-1);
+    return aerationSessionStart(last)?last:null;
+  };
   const listeners=new Set();
   const update=()=>{
     const session=active(),isAeration=bathers.value==='0',now=Date.now(),elapsed=session?Math.max(0,Math.floor((now-modelTime(session))/1000)):0;
@@ -4661,7 +4734,7 @@ function setupAppWorkflow(){
       if(Number.isFinite(converted)&&converted>0){$('calculatedActualAmount').value=Number(converted.toFixed(4));$('calculatedActualUnit').value=u;}
     }
   };
-  const safeActivity=a=>a!=='water_change_full'&&[...$('maintenanceActivity').options].some(o=>o.value===a);
+  const safeActivity=a=>!['water_change_full','spa_drained'].includes(a)&&[...$('maintenanceActivity').options].some(o=>o.value===a&&!o.disabled);
   if(safeActivity(prefs.service)){$('maintenanceActivity').value=prefs.service;maintenanceUI();}
   const originalOpen=openExpandedChart;openExpandedChart=function(key,outlook=null){originalOpen(key,outlook);if(outlook)return;const preset=prefs.chartPresets?.[key],view=prefs.chartViews?.[key];if(['24h','7d','14d','Fill'].includes(preset))document.querySelector('[data-chart-preset="'+preset+'"]')?.click();else if(view&&Number.isFinite(view.start)&&Number.isFinite(view.end)&&view.end>view.start&&view.end-view.start<=366*86400000){$('chartStart').value=chartInputTime(view.start);$('chartEnd').value=chartInputTime(view.end);updateExpandedChart();}};
   document.querySelector('.chart-quick-controls').addEventListener('click',e=>{const preset=e.target.closest('[data-chart-preset]');if(!outlookView&&preset&&expandedChartKey){prefs.chartPresets={...prefs.chartPresets,[expandedChartKey]:preset.dataset.chartPreset};persist();}});
@@ -6257,7 +6330,7 @@ function uniqueAerationFinishes(events,ledger=events){
 }
 function elapsedAerationView(events,now){
  const ledger=events.acidAudit??events;
- const fills=events.filter(e=>e.type==='water_change'&&e.full).sort(timelineOrder);
+ const fills=events.filter(e=>e.type==='water_change'&&e.full||GuestModelContext.isDrain(e)).sort(timelineOrder);
  let changed=false;
  const result=events.map(e=>{
   const active=aerationSessionStart(e);
@@ -6639,6 +6712,7 @@ function openAerationLogger(){
  const button=$('stopAeration').hidden?$('startAeration'):$('stopAeration');button.scrollIntoView?.({block:'center'});button.focus();
 }
 function refillStartupPlan(events,now=Date.now()){
+ if(drainedAt(events,now))return null;
  const fill=events.filter(e=>e.type==='water_change'&&e.full&&chartTime(e)<=now).sort(timelineOrder).at(-1);
  if(!fill)return null;
  const cohort=events.filter(e=>effectiveModelFill(e,events)===fill.new_fill_cycle_id&&chartTime(e)<=now).sort(timelineOrder);
@@ -7039,6 +7113,18 @@ async function connectGuest(){
   $('identity').textContent='Guest · '+data.user;$('syncState').textContent='Connected';$('syncState').className=GUEST_PRACTICE?'warn':'ok';
   if(GUEST_PRACTICE){$('identity').textContent='Guest practice · '+(data.snapshot?'actual water snapshot':'synthetic data');$('syncState').textContent='Not synced';refreshGuestPracticeBanner();}
   $('guestInstructions').textContent=data.instructions||'Record strip tests, soaks and completed doses. Forecasts are approximate, not acid-dose instructions.';
+  const dry=!!drainedAt(data.events);
+  document.body.classList.toggle('spa-drained',dry);
+  for(const tab of document.querySelectorAll('.tabs [data-tab]'))if(tab.dataset.tab!=='chemistry')tab.disabled=dry;
+  $('guestRecent').hidden=dry;
+  $('spaContext').hidden=dry;
+  if(dry){
+   if(chartViewer.open)chartViewer.close();
+   $('guestAfterDose').hidden=true;
+   setTab('chemistry');$('guestForm').hidden=true;
+   $('guestBleachShortcut').hidden=true;
+   guestStatus('Spa drained · Out of service until refilled.');return;
+  }
   $('guestGuideOwner').textContent=data.instructions||'';$('guestGuideOwner').hidden=!data.instructions?.trim();$('guestGuideOwnerHeading').hidden=$('guestGuideOwner').hidden;
   $('guestGoalSummary').textContent='Dosing goals: pH '+(data.config.targets?.guest_ph_target??7.4)+' · FC '+(data.config.targets?.guest_fc_target_ppm??data.config.targets?.fc_target_ppm??7.5)+' ppm. Dose limits still apply.';
   $('guestExpiry').textContent='Access ends '+SpaTime.format(Date.parse(data.expires_at),{dateStyle:'medium',timeStyle:'short'});
@@ -7068,9 +7154,13 @@ function setupGuestMode(){
  const describe=label;label=function(e){return describe(e)+(e.guest_actor?' · Guest: '+(e.guest_actor.label||e.guest_actor.login||'Guest'):'');};
  if(!guestPage()){setupGuestManagement();setupGuestDoseTarget();return;}
  document.body.classList.add('guest-mode');const style=document.createElement('style');
+ // Guest status is hosted on the Log tab. Back/Forward must not reopen old forecasts.
+ const guestTab=setTab;
+ setTab=(name,...args)=>guestTab(document.body.classList.contains('spa-drained')?'chemistry':name,...args);
  style.textContent='.guest-mode #chemistryForm,.guest-mode #tab-maintenance,.guest-mode #tab-soak,.guest-mode #tab-history,.guest-mode #headerMaintenance,.guest-mode #nextActions,.guest-mode #backupStatus,.guest-mode #chartBoundsSettings,.guest-mode #pwaStatus,.guest-mode #nextService{display:none!important}.guest-mode .tabs{grid-template-columns:repeat(3,1fr)}.guest-mode #tab-trends>div.two{display:none}.guest-dose-reminder{border:1px solid #b4a06a;border-radius:12px;padding:12px;margin:12px 0}.guest-mode #tab-guest-guide li{margin-bottom:12px}';document.head.append(style);
  style.textContent+='.guest-mode #guestActivities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.guest-mode #guestActivities button{min-width:0;margin:0;font-size:14px;padding:12px 8px}';
  const decorate=decorateAppCharts;decorateAppCharts=function(...args){decorate(...args);for(const b of document.querySelectorAll('[data-edit-chart-bound],[data-bound-key]')){b.disabled=true;b.style.cursor='default';}};
+ style.textContent+='.guest-mode.spa-drained .tabs,.guest-mode.spa-drained #spaContext{display:none!important}';
  for(const b of document.querySelectorAll('.tabs [data-tab]'))if(!['chemistry','trends'].includes(b.dataset.tab))b.hidden=true;
  const guide=document.createElement('section');guide.id='tab-guest-guide';guide.className='panel tab';guide.hidden=true;guide.innerHTML=guestQuickGuide();$('tab-chemistry').before(guide);
  // Keep navigation shortcuts above the long guide, clear of fixed mobile tabs.

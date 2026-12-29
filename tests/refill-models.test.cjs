@@ -11,10 +11,21 @@ const dichlor=addition('first-dichlor',fresh.id,'2026-11-07T20:30',{product:'Aqu
 const oldTests=[reading('old-test-1',old.id,'2026-11-06T08:00',{fc_ppm:5,ph:7.4}),reading('old-test-2',old.id,'2026-11-06T12:00',{fc_ppm:4})];
 c.rows=[dichlor,initial,oldTests[1],fresh,old,oldTests[0]];
 const original=JSON.stringify(c.rows);
+c.drain={id:'service-drain',type:'maintenance',activity:'custom',custom_activity:'Spa drained',spa_drained:true,timestamp:'2026-11-07T09:00'};
+c.dry=[{...fresh,full:false},c.drain,...oldTests,old];
+assert.equal(run('drainedAt(dry,modelTime(drain)-1)'),null);
+assert.equal(run('drainedAt(dry,modelTime(drain)).id'),c.drain.id);
+assert.equal(run('drainedAt([...rows,drain])'),null);
+assert.equal(run('drainedAt([{...drain,spa_drained:undefined}])'),null);
+for(const call of ['fcProjection(dry)','balanceProjection(dry,"ph")','balanceProjection(dry,"ta_ppm")']){
+  const result=run(call);assert.equal(result.current,null);assert.equal(result.drained,true);
+}
+assert.equal(run('fcProjection([...rows,drain]).current'),run('fcProjection(rows).current'));
 assert.equal(run('effectiveModelFill(rows[3],rows)'),fresh.id);
 assert.ok(run('timelineOrder(rows[3],rows[1])')<0);
 assert.equal(run('effectiveModelFill({...rows[1],fill_cycle_id:null},rows)'),fresh.id);
 c.noRates=[dichlor,initial,fresh,old];
+assert.equal(run('fcProjection([...noRates,drain]).measured.v'),0);
 const fc=run('fcProjection(noRates)');
 assert.equal(fc.kind,'insufficient_decay');assert.equal(fc.current,null);assert.equal(fc.measured.v,0);
 assert.equal(fc.points[0].kind,'measured');assert.equal(fc.points[1].kind,'theoretical_dose');

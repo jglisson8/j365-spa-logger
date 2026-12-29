@@ -53,6 +53,18 @@ async function connectGuest(){
   $('identity').textContent='Guest · '+data.user;$('syncState').textContent='Connected';$('syncState').className=GUEST_PRACTICE?'warn':'ok';
   if(GUEST_PRACTICE){$('identity').textContent='Guest practice · '+(data.snapshot?'actual water snapshot':'synthetic data');$('syncState').textContent='Not synced';refreshGuestPracticeBanner();}
   $('guestInstructions').textContent=data.instructions||'Record strip tests, soaks and completed doses. Forecasts are approximate, not acid-dose instructions.';
+  const dry=!!drainedAt(data.events);
+  document.body.classList.toggle('spa-drained',dry);
+  for(const tab of document.querySelectorAll('.tabs [data-tab]'))if(tab.dataset.tab!=='chemistry')tab.disabled=dry;
+  $('guestRecent').hidden=dry;
+  $('spaContext').hidden=dry;
+  if(dry){
+   if(chartViewer.open)chartViewer.close();
+   $('guestAfterDose').hidden=true;
+   setTab('chemistry');$('guestForm').hidden=true;
+   $('guestBleachShortcut').hidden=true;
+   guestStatus('Spa drained · Out of service until refilled.');return;
+  }
   $('guestGuideOwner').textContent=data.instructions||'';$('guestGuideOwner').hidden=!data.instructions?.trim();$('guestGuideOwnerHeading').hidden=$('guestGuideOwner').hidden;
   $('guestGoalSummary').textContent='Dosing goals: pH '+(data.config.targets?.guest_ph_target??7.4)+' · FC '+(data.config.targets?.guest_fc_target_ppm??data.config.targets?.fc_target_ppm??7.5)+' ppm. Dose limits still apply.';
   $('guestExpiry').textContent='Access ends '+SpaTime.format(Date.parse(data.expires_at),{dateStyle:'medium',timeStyle:'short'});
@@ -82,9 +94,13 @@ function setupGuestMode(){
  const describe=label;label=function(e){return describe(e)+(e.guest_actor?' · Guest: '+(e.guest_actor.label||e.guest_actor.login||'Guest'):'');};
  if(!guestPage()){setupGuestManagement();setupGuestDoseTarget();return;}
  document.body.classList.add('guest-mode');const style=document.createElement('style');
+ // Guest status is hosted on the Log tab. Back/Forward must not reopen old forecasts.
+ const guestTab=setTab;
+ setTab=(name,...args)=>guestTab(document.body.classList.contains('spa-drained')?'chemistry':name,...args);
  style.textContent='.guest-mode #chemistryForm,.guest-mode #tab-maintenance,.guest-mode #tab-soak,.guest-mode #tab-history,.guest-mode #headerMaintenance,.guest-mode #nextActions,.guest-mode #backupStatus,.guest-mode #chartBoundsSettings,.guest-mode #pwaStatus,.guest-mode #nextService{display:none!important}.guest-mode .tabs{grid-template-columns:repeat(3,1fr)}.guest-mode #tab-trends>div.two{display:none}.guest-dose-reminder{border:1px solid #b4a06a;border-radius:12px;padding:12px;margin:12px 0}.guest-mode #tab-guest-guide li{margin-bottom:12px}';document.head.append(style);
  style.textContent+='.guest-mode #guestActivities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.guest-mode #guestActivities button{min-width:0;margin:0;font-size:14px;padding:12px 8px}';
  const decorate=decorateAppCharts;decorateAppCharts=function(...args){decorate(...args);for(const b of document.querySelectorAll('[data-edit-chart-bound],[data-bound-key]')){b.disabled=true;b.style.cursor='default';}};
+ style.textContent+='.guest-mode.spa-drained .tabs,.guest-mode.spa-drained #spaContext{display:none!important}';
  for(const b of document.querySelectorAll('.tabs [data-tab]'))if(!['chemistry','trends'].includes(b.dataset.tab))b.hidden=true;
  const guide=document.createElement('section');guide.id='tab-guest-guide';guide.className='panel tab';guide.hidden=true;guide.innerHTML=guestQuickGuide();$('tab-chemistry').before(guide);
  // Keep navigation shortcuts above the long guide, clear of fixed mobile tabs.

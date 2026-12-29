@@ -54,6 +54,13 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   await page.locator('#openSettings').tap();
   assert.equal(await page.locator('#serviceDays-filter_rinse').inputValue(),'28');
   await page.locator('[data-tab="maintenance"]').tap();
+  await page.locator('[data-drain]').tap();
+  await page.locator('#maintenanceForm .date').fill('2026-11-08');
+  await page.locator('#maintenanceForm .time').fill('17:30');
+  await page.locator('#saveMaintenance').tap();
+  assert.equal(await page.evaluate(()=>drainedAt(activeEvents())?.timestamp),'2026-11-08T17:30');
+  await page.locator('#undoLastSave').tap();
+  assert.ok(await page.locator('#drainStatus').isHidden());
   await page.locator('[data-service-log="water_change_full"]').tap();
   assert.equal(await page.locator('#maintenanceActivity').inputValue(),'water_change_full');
   assert.equal(await page.evaluate(()=>activeEvents().length),0);
@@ -82,6 +89,44 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   await page.setViewportSize({width:852,height:393});await page.locator('[data-tab="trends"]').tap();
   await page.locator('svg[data-chart-inspect="trendCharts-ph"]').waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.setViewportSize({width:393,height:852});
+  await page.locator('[data-tab="maintenance"]').tap();
+  await page.locator('[data-drain]').tap();
+  await page.locator('#saveMaintenance').tap();
+  await page.reload();
+  await page.locator('#drainStatus').waitFor({state:'visible',timeout:4000});
+  assert.ok(await page.locator('#tab-maintenance').isVisible());
+  assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.spa_drained).length),1);
+  assert.ok(await page.locator('[data-tab="soak"]').isDisabled());
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.screenshot({path:path.join(root,'artifacts',engine+'-drained.png')});
+  assert.ok(await page.locator('.tabs').isHidden());
+  assert.ok(await page.locator('#openSettings').isHidden());
+  for(const tab of ['history','chemistry','soak','settings','trends']){
+    await page.evaluate(name=>setTab(name),tab);
+    assert.ok(await page.locator('#tab-maintenance').isVisible());
+  }
+  const options=await page.locator('#maintenanceActivity').evaluate(s=>[...s.options].filter(o=>!o.hidden&&!o.disabled).map(o=>o.value));
+  assert.ok(options.includes('equipment_repair')&&options.includes('water_change_full'));
+  assert.ok(!options.some(id=>/^(spa_drained|water_top_off|water_change_partial|exposure_)/.test(id)));
+  await page.selectOption('#maintenanceActivity','equipment_repair');
+  await page.locator('#saveMaintenance').tap();
+  assert.ok(await page.evaluate(()=>activeEvents().some(e=>e.activity==='equipment_repair')));
+  assert.ok(await page.locator('.tabs').isHidden());
+  await page.clock.fastForward(120000);
+  await page.locator('[data-service-log="water_change_full"]').first().tap();
+  assert.equal(await page.locator('#maintenanceActivity').inputValue(),'water_change_full');
+  assert.equal(await page.locator('#purgeProduct').inputValue(),'none');
+  await next.tap();await next.tap();
+  await page.locator('#saveMaintenance').tap();
+  assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.type==='water_change').length),2);
+  assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.type==='chemistry').length),1);
+  assert.ok(await page.locator('#drainStatus').isHidden());
+  assert.ok(await page.locator('[data-tab="soak"]').isEnabled());
+  assert.ok(await page.locator('.tabs').isVisible());
+  assert.ok(await page.locator('#openSettings').isVisible());
+  await page.locator('[data-tab="history"]').tap();
+  assert.match(await page.locator('#history').textContent(),/Spa drained/);
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   console.log('PASS: mobile '+engine+' refill → aeration Start → reload → early Finish → pH Trends; no remote writes');
  }finally{await browser.close();}

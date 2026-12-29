@@ -48,7 +48,8 @@ function setupServiceDashboard(){
     const recent=events.filter(e=>['maintenance','water_change','water_top_off'].includes(e.type)&&compareSpa(e,localNow())<=0).sort(timelineOrder).reverse().slice(0,5);
     board.innerHTML='<div class="service-title"><h2>Service</h2><button type="button" class="secondary" data-log-other>Log service</button></div>'+
       '<p class="help">Installed · <strong>'+esc(installedLabel)+'</strong></p>'+
-      '<div class="service-tasks">'+items.map(row).join('')+'</div>'+
+      (drainedAt(events)?'<button type="button" class="primary" data-service-log="water_change_full">Start new fill</button>':
+        '<div class="service-tasks">'+items.map(row).join('')+'</div><button type="button" class="secondary" data-drain>Mark spa as drained</button>')+
       '<details><summary>Recent service</summary>'+(recent.map(e=>'<p class="help">'+esc(e.timestamp.slice(0,10))+' · '+esc(activities.get(e.activity)||label(e))+(e.filter_set?' · '+esc(filterDisplayName(e.filter_set)):'')+'</p>').join('')||'<p>No service recorded.</p>')+'</details>';
   }
   let quickSelection=null;
@@ -72,14 +73,50 @@ function setupServiceDashboard(){
   form.addEventListener('reset',()=>{quickSelection=null;heading.textContent='Log service';});
   board.onclick=e=>{
     const button=e.target.closest('button');
-    if(button)openLog(button.dataset.serviceLog);
+    if(button)openLog(button.hasAttribute('data-drain')?'spa_drained':button.dataset.serviceLog);
   };
   const headerLog=$('headerMaintenance').querySelector('button');
   if(headerLog)headerLog.onclick=()=>openLog();
+  const status=document.createElement('div');status.id='drainStatus';status.setAttribute('role','status');
+  $('spaContext').before(status);
+  const needsWater=a=>a.startsWith('exposure_')||['water_top_off','water_change_partial'].includes(a);
+  const select=$('maintenanceActivity');
+  const unavailable=[...select.options].filter(o=>needsWater(o.value)||o.value==='spa_drained');
+  function updateDrain(){
+    const drain=drainedAt(activeEvents());
+    const entering=!!drain&&!document.body.classList.contains('spa-drained');
+    status.hidden=!drain;
+    document.body.classList.toggle('spa-drained',!!drain);
+    for(const b of document.querySelectorAll('.tabs button'))if(b.dataset.tab!=='maintenance')b.disabled=!!drain;
+    gear.disabled=!!drain;
+    for(const o of unavailable)o.hidden=o.disabled=!!drain;
+    if(!drain)return;
+    status.innerHTML='<strong>Drained · Out of service</strong><p class="help">Since '+esc(historyDay(drain)+' · '+historyClock(drain))+'. Log service below or start a new fill when refilled.</p>';
+    if(select.selectedOptions[0]?.disabled){
+      const state=appWorkflowState,clean=state.signature(form)===state.baselines.get(form);
+      select.value='inspection';maintenanceUI();
+      if(clean)state.baselines.set(form,state.signature(form));
+    }
+    for(const d of document.querySelectorAll('dialog[open]'))d.close();
+    if(service.hidden)setTab('maintenance');
+    if(entering&&!service.hidden)window.requestAnimationFrame?.(()=>window.scrollTo(0,0));
+  }
+  $('maintenanceActivity').addEventListener('change',()=>{
+    if($('maintenanceActivity').value==='water_change_full'&&drainedAt(activeEvents())){
+      $('purgeProduct').value=$('shellCleaner').value='none';cleanerUI();
+    }
+  });
+  form.addEventListener('submit',e=>{
+    const activity=$('maintenanceActivity').value;
+    if((!status.hidden&&select.selectedOptions[0]?.disabled)||(needsWater(activity)&&drainedAt(activeEvents(),entryTime(timestamp(form))))){
+      e.preventDefault();e.stopImmediatePropagation();alert('Spa drained at that time. Log a new full fill first.');
+    }
+  },true);
   const previousRender=render;
-  render=function(...args){const result=previousRender(...args);if(!service.hidden)refreshBoard();return result;};
+  render=function(...args){const result=previousRender(...args);updateDrain();if(!service.hidden)refreshBoard();return result;};
   const previousTab=setTab;
   setTab=function(tab,...args){
+    if(!status.hidden)tab='maintenance';
     const result=previousTab(tab,...args);
     gear.setAttribute('aria-pressed',String(tab==='settings'));
     if(tab==='maintenance')refreshBoard();
@@ -88,6 +125,11 @@ function setupServiceDashboard(){
   };
   const style=document.createElement('style');
   style.textContent=`
+  .spa-drained #spaContext,.spa-drained #tabletTracking{display:none!important}
+  body.app-ui.spa-drained .tabs,body.spa-drained #openSettings,body.spa-drained #runningJets{display:none!important}
+  body.app-ui.spa-drained{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  #drainStatus{padding:12px 14px;border:1px solid #446671;background:#132a36;border-radius:14px;margin:10px 0;color:#a5f2dc}
+  #drainStatus p{margin:5px 0 0}
   #openSettings{width:42px;min-width:42px;min-height:44px;padding:0;margin:0;background:transparent;color:#aadae1;font:24px system-ui;border:none}
   #openSettings[aria-pressed=true]{color:#87efd4;background:#20443f}
   .app-ui .tabs button[data-tab="maintenance"].active{background:#214940!important;color:#a5f2dc!important}
@@ -109,4 +151,5 @@ function setupServiceDashboard(){
   #maintenanceForm{scroll-margin-top:12px}
   `;
   document.head.append(style);
+  updateDrain();
 }
