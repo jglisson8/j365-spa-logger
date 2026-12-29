@@ -45,6 +45,11 @@ try{
  assert.equal(run("serviceLast('filter_rinse',rows).id"),'installed-clean');
  w.rows.push(event('installed-rinse','filter_rinse','B','2026-11-12T13:00'));
  assert.equal(run("serviceLast('filter_rinse',rows).id"),'installed-rinse');
+ w.rows.push({type:'water_change',full:true,filter_set:'B',id:'same-set',timestamp:'2026-11-12T13:15'});
+ assert.equal(run("serviceLast('filter_swap',rows).id"),install.id);
+ assert.equal(run("serviceLast('filter_rinse',rows).id"),'installed-rinse');
+ w.rows.push({type:'water_change',full:true,filter_set:'A',id:'changed-set',timestamp:'2026-11-12T13:30'});
+ assert.equal(run("serviceLast('filter_swap',rows).id"),'changed-set');
  w.rows.push(event('poolpure-reinstall','filter_swap','A','2026-11-12T14:00'));
  assert.equal(run("serviceLast('filter_rinse',rows).id"),'poolpure-reinstall');
  assert.equal(run("serviceLast('filter_rinse',rows.slice(0,2)).id"),rinse.id,'Old histories without installation still have a reminder');

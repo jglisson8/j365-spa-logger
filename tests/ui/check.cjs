@@ -243,6 +243,7 @@ $('useBleach').click();$('cancelActualDose').click();assert.equal($('calculatedD
 w.localStorage.setItem('j365_spa_events_v2',recordsBeforeQualityTest);for(const id of ['fc','ph','acidDrops'])$(id).value='';w.eval('fillNow();calculate();render()');
 $('maintenanceActivity').value='water_change_full';$('maintenanceActivity').onchange();
 assert.equal($('gallons').value,'395');assert.equal($('saveMaintenance').hidden,true);
+$('fillFilterSet').value='A';$('purgeProduct').value='Ahh-Some';$('shellCleaner').value='50/50 water and white vinegar';
 const buttons=$('fillWizard').querySelectorAll('button');buttons[1].click();assert.equal($('gallons').parentElement.parentElement.parentElement.parentElement.hidden,false);
 buttons[1].click();assert.equal($('saveMaintenance').hidden,false);
 buttons[0].click();assert.equal($('saveMaintenance').hidden,true);

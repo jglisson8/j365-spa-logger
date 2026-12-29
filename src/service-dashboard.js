@@ -1,3 +1,104 @@
+function validateFillPreparation(){
+  const missing=['fillFilterSet','purgeProduct','shellCleaner'].find(id=>!$(id).value);
+  const other=$('purgeProduct').value==='other'&&!$('otherPurgeProduct').value.trim()?'otherPurgeProduct':
+    $('shellCleaner').value==='other'&&!$('otherShellCleaner').value.trim()?'otherShellCleaner':null;
+  const error=$('fillPrepError');
+  error.hidden=!(missing||other);
+  error.textContent=missing?'Choose the installed filter set and answer both cleaning questions.':other?'Enter the other cleaning product.':'';
+  if(missing||other)$(missing||other).focus();
+  return error.hidden;
+}
+
+function cleaningName(key){
+  return key==='shell_clean'?'Shell cleaning':key==='plumbing_purge'?'Plumbing purge':null;
+}
+function serviceBatch(ts,first,notes,cost){
+  const invalid=message=>{alert(message);return null;};
+  const events=[],seen=new Set();
+  for(const row of [null,...$('serviceExtras').children]){
+    const activity=row?row.querySelector('select').value:first;
+    if(!activity)return invalid('Choose an activity for each item or remove the empty item.');
+    const event={...base('maintenance',ts),activity};
+    const value=(id,selector)=>text((row?row.querySelector(selector):$(id)).value,200);
+    if(activity.startsWith('filter_')){
+      event.filter_set=value('filterSet','[data-filter]');
+      if(!event.filter_set)return invalid('Choose a filter set for each filter task.');
+    }else if(cleaningName(activity)){
+      const box=row||$('serviceProduct'),choice=box.querySelector('[data-product]').value;
+      event.product=choice==='other'?text(box.querySelector('input').value,200):choice;
+      if(!event.product)return invalid('Choose a product for '+cleaningName(activity)+'.');
+      event.activity='custom';event.custom_activity=cleaningName(activity);
+    }else if(activity==='custom'){
+      event.custom_activity=value('customActivity','[data-detail]');
+      if(!event.custom_activity)return invalid('Describe the other service item.');
+    }else{
+      const detail=value('component','[data-detail]');
+      if(detail)event.component=detail;
+      if(activity==='uv_bulb_replace')event.brand_model=detail;
+    }
+    const key=JSON.stringify([event.activity,event.filter_set,event.custom_activity,event.component]);
+    if(seen.has(key))return invalid('This service item appears twice. Remove the duplicate before saving.');
+    if(['filter_swap','filter_replace'].includes(activity)&&events.some(e=>['filter_swap','filter_replace'].includes(e.activity)))return invalid('Choose just one installed filter set per service entry.');
+    seen.add(key);
+    if(!row){event.notes=notes;if(cost!=null)event.cost=cost;}
+    events.push(event);
+  }
+  return events;
+}
+
+function setupServiceItems(form,select){
+  const extras=$('serviceExtras'),add=$('addServiceItem');
+  const separate=a=>a==='spa_drained'||a.startsWith('water_')||a.startsWith('exposure_');
+  const special=[...select.options].filter(o=>separate(o.value));
+  function product(box,a){
+    if(box.dataset.activity===a)return;
+    box.dataset.activity=a;box.replaceChildren();box.hidden=!cleaningName(a);
+    if(box.hidden)return;
+    const source=$(a==='shell_clean'?'shellCleaner':'purgeProduct');
+    const field=document.createElement('select');field.dataset.product='';field.setAttribute('aria-label',cleaningName(a)+' product');
+    field.add(new Option('Choose cleaning product',''));
+    for(const o of source.options)if(o.value&&!['none','logged'].includes(o.value))field.add(new Option(o.text.replace(/^Yes · /,''),o.value));
+    const custom=document.createElement('input');custom.hidden=true;custom.maxLength=200;custom.placeholder='Other product';custom.setAttribute('aria-label','Other product');
+    field.onchange=()=>{custom.hidden=field.value!=='other';};
+    box.append(field,custom);
+  }
+  function refresh(){
+    const count=extras.children.length;
+    const summary=$('maintenanceCost').closest('details')?.querySelector('summary');
+    if(summary)summary.textContent=count?'Cost and notes · first item only':'More details — cost and notes';
+    for(const o of special)o.disabled=!!count||o.hidden;
+    add.hidden=separate(select.value);
+    product($('serviceProduct'),select.value);
+    if(!add.hidden)$('saveMaintenance').textContent=count?'Save '+(count+1)+' service items':'Save maintenance';
+  }
+  add.onclick=()=>{
+    const row=document.createElement('div');row.className='service-item';
+    row.innerHTML='<select class="service-item-activity" aria-label="Additional service activity"><option value="">Choose activity</option></select><select data-filter aria-label="Filter set" hidden></select><div data-cleaner hidden></div><input data-detail maxlength="200" hidden><button type="button" class="secondary">Remove item</button>';
+    const activity=row.querySelector('select'),filter=row.querySelector('[data-filter]'),detail=row.querySelector('input');
+    for(const o of select.options)if(!separate(o.value))activity.add(new Option(o.text,o.value));
+    filter.innerHTML=$('fillFilterSet').innerHTML;
+    activity.onchange=()=>{
+      const a=activity.value;
+      filter.hidden=!a.startsWith('filter_');
+      product(row.querySelector('[data-cleaner]'),a);
+      detail.hidden=!a||!filter.hidden||!!cleaningName(a);
+      detail.value='';detail.placeholder=a==='custom'?'Describe activity':'Component / model (optional)';
+      detail.setAttribute('aria-label',detail.placeholder);
+    };
+    row.querySelector('button').onclick=()=>{row.remove();refresh();};
+    extras.append(row);refresh();activity.focus();
+  };
+  const oldUI=maintenanceUI;
+  maintenanceUI=function(){oldUI();refresh();};
+  select.onchange=maintenanceUI;
+  form.addEventListener('reset',()=>{
+    extras.replaceChildren();$('fillPrepError').hidden=true;
+    queueMicrotask(refresh);
+  });
+  $('fillPreparation').addEventListener('change',()=>{$('fillPrepError').hidden=true;});
+  refresh();
+}
+
 // Move existing owner controls, preserving input values, drafts and listeners.
 function setupServiceDashboard(){
   if(typeof window==='undefined'||!document.querySelector||guestPage())return;
@@ -58,7 +159,7 @@ function setupServiceDashboard(){
     const state=appWorkflowState,select=$('maintenanceActivity');
     const signature=state.signature(form);
     const hasDraft=(signature!==state.baselines.get(form)&&signature!==quickSelection)||state.dateDirty.has(form);
-    if(activity&&!hasDraft){
+    if(activity&&!hasDraft&&![...select.options].find(o=>o.value===activity)?.disabled){
       select.value=activity;
       select.dispatchEvent(new Event('change',{bubbles:true}));
       const installed=serviceLast('filter_swap',activeEvents())?.filter_set;
@@ -89,7 +190,10 @@ function setupServiceDashboard(){
     document.body.classList.toggle('spa-drained',!!drain);
     for(const b of document.querySelectorAll('.tabs button'))if(b.dataset.tab!=='maintenance')b.disabled=!!drain;
     gear.disabled=!!drain;
-    for(const o of unavailable)o.hidden=o.disabled=!!drain;
+    for(const o of unavailable){
+      o.hidden=!!drain;
+      o.disabled=!!drain||!!$('serviceExtras').children.length;
+    }
     if(!drain)return;
     status.innerHTML='<strong>Drained · Out of service</strong><p class="help">Since '+esc(historyDay(drain)+' · '+historyClock(drain))+'. Log service below or start a new fill when refilled.</p>';
     if(select.selectedOptions[0]?.disabled){
@@ -101,11 +205,7 @@ function setupServiceDashboard(){
     if(service.hidden)setTab('maintenance');
     if(entering&&!service.hidden)window.requestAnimationFrame?.(()=>window.scrollTo(0,0));
   }
-  $('maintenanceActivity').addEventListener('change',()=>{
-    if($('maintenanceActivity').value==='water_change_full'&&drainedAt(activeEvents())){
-      $('purgeProduct').value=$('shellCleaner').value='none';cleanerUI();
-    }
-  });
+  setupServiceItems(form,select);
   form.addEventListener('submit',e=>{
     const activity=$('maintenanceActivity').value;
     if((!status.hidden&&select.selectedOptions[0]?.disabled)||(needsWater(activity)&&drainedAt(activeEvents(),entryTime(timestamp(form))))){
@@ -125,6 +225,12 @@ function setupServiceDashboard(){
   };
   const style=document.createElement('style');
   style.textContent=`
+  #fillPreparation{display:block}
+  #fillPrepError{color:#ffd490}
+  .service-item{padding:12px 0 0;margin:14px 0;border-top:1px solid #385362}
+  .service-item button{width:auto;font-size:13px}
+  #addServiceItem{margin:12px 0}
+  #serviceExtras [hidden],#serviceProduct [hidden]{display:none!important}
   .spa-drained #spaContext,.spa-drained #tabletTracking{display:none!important}
   body.app-ui.spa-drained .tabs,body.spa-drained #openSettings,body.spa-drained #runningJets{display:none!important}
   body.app-ui.spa-drained{padding-bottom:calc(24px + env(safe-area-inset-bottom))}

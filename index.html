@@ -108,6 +108,7 @@
       <select id="maintenanceActivity">
         <option value="filter_rinse">Filter rinse</option><option value="filter_clean">Filter deep clean</option><option value="filter_swap">Filter swap</option><option value="filter_replace">Filter replacement</option>
         <option value="uv_bulb_replace">CLEARRAY UV bulb replacement</option><option value="quartz_sleeve_clean">Quartz sleeve cleaning</option><option value="quartz_sleeve_replace">Quartz sleeve replacement</option>
+        <option value="shell_clean">Shell cleaning</option><option value="plumbing_purge">Plumbing purge</option>
         <option value="spa_drained">Drained · out of service</option>
         <option value="water_change_full">New fill (full water change)</option><option value="water_change_partial">Partial water change</option><option value="water_top_off">Water top-off</option>
         <option value="inspection">General inspection</option><option value="equipment_repair">Equipment repair</option><option value="equipment_replace">Equipment replacement</option><option value="custom">Other</option>
@@ -117,7 +118,12 @@
       <div id="waterFields" hidden><div class="two"><div><label>Gallons</label><input id="gallons" type="number" step="0.1" min="0"></div><div><label>Water source</label><select id="waterSource"><option value="unsoftened">Unsoftened</option><option value="softened">Softened</option><option value="mixed">Mixed</option><option value="unknown">Unknown</option></select></div></div></div>
       <div id="newFillFields" hidden>
         <div class="subhead">New fill workflow</div>
-        <div class="two"><div><label>Plumbing purge</label><select id="purgeProduct"><option value="Ahh-Some">Ahh-Some</option><option value="none">Not performed</option><option value="other">Other</option></select></div><div><label>Shell cleaning</label><select id="shellCleaner"><option value="50/50 water and white vinegar">50/50 water + white vinegar</option><option value="water only">Water only</option><option value="none">Not performed</option><option value="other">Other</option></select></div></div>
+        <div class="two" id="fillPreparation">
+          <div><label for="fillFilterSet">Filter set installed for this fill</label><select id="fillFilterSet"><option value="">Choose filter set</option></select></div>
+          <div><label for="purgeProduct">Plumbing purged before refill?</label><select id="purgeProduct"><option value="">Choose an answer</option><option value="Ahh-Some">Yes · Ahh-Some</option><option value="other">Yes · other product</option><option value="logged">Yes · already logged</option><option value="none">No</option></select></div>
+          <div><label for="shellCleaner">Shell cleaned before refill?</label><select id="shellCleaner"><option value="">Choose an answer</option><option value="50/50 water and white vinegar">Yes · 50/50 water + white vinegar</option><option value="water only">Yes · water only</option><option value="other">Yes · other product</option><option value="logged">Yes · already logged</option><option value="none">No</option></select></div>
+          <p id="fillPrepError" role="alert" hidden></p>
+        </div>
         <div id="otherPurgeField" hidden><label>Other plumbing-purge product</label><input id="otherPurgeProduct" maxlength="200"></div>
         <div id="otherShellCleanerField" hidden><label>Other shell-cleaning product</label><input id="otherShellCleaner" maxlength="200"></div>
         <div class="subhead">Initial fill chemistry <span class="help">— before balancing chemicals</span></div>
@@ -126,6 +132,9 @@
       </div>
       <div id="equipmentFields" hidden><label>Component / brand / model</label><input id="component" maxlength="200"></div>
       <div id="customFields" hidden><label>Activity description</label><input id="customActivity" maxlength="200"></div>
+      <div id="serviceProduct" hidden></div>
+      <div id="serviceExtras"></div>
+      <button class="secondary" id="addServiceItem" type="button">+ Add another service item</button>
       <label>Cost (optional)</label><input id="maintenanceCost" type="number" step="0.01" min="0">
       <label>Notes</label><textarea id="maintenanceNotes" placeholder="Cleaner used, condition, findings, etc."></textarea>
       <button class="primary" id="saveMaintenance" type="submit">Save maintenance</button>
@@ -180,7 +189,7 @@ const SpaTime=(()=>{
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SpaTime;
 // END GENERATED SPA TIME
-const APP_VERSION='6.131.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
+const APP_VERSION='6.132.0',SCHEMA_VERSION=2,LEGACY_KEY='j365_spa_log_v1',KEY='j365_spa_events_v2',CONFIG_KEY='j365_spa_config_v2';
 // BEGIN GENERATED LOCAL HISTORY
 // Local safety boundary only. Never repair JSON fragments or invent records.
 const SpaHistoryStorage=(()=>{
@@ -320,7 +329,7 @@ function merge(a,b){const records=new Map();for(const e of [...a,...b]){const ol
 function migrateLegacy(){if(localStorage.getItem('j365_v1_migrated'))return;let old=[];try{old=JSON.parse(localStorage.getItem(LEGACY_KEY)||'[]')}catch{}let events=read();for(const row of old){const created=row.timestamp||localNow();if(row.type==='Soak'){events.push({id:id(),schema_version:2,app_version:APP_VERSION,type:'soak',timestamp:created,created_at:new Date().toISOString(),bathers:Number(row.bathers||1),duration_minutes:Number(row.minutes||15),showered:row.showered===true||row.showered==='true',temperature_f:Number(row.temperature_f||106),notes:text(row.notes),source:'local-v5-migration'})}else{const measurements={};for(const [from,to] of [['fc_ppm','fc_ppm'],['cc_ppm','cc_ppm'],['ph','ph'],['ta_ppm','ta_ppm']])if(row[from]!==''&&row[from]!=null)measurements[to]=Number(row[from]);if(Object.keys(measurements).length)events.push({id:id(),schema_version:2,app_version:APP_VERSION,type:'chemistry',timestamp:created,created_at:new Date().toISOString(),...measurements,notes:text(row.notes),source:'local-v5-migration'});for(const dose of row.doses||[])events.push({id:id(),schema_version:2,app_version:APP_VERSION,type:'chemical_addition',timestamp:dose.timestamp||created,created_at:new Date().toISOString(),product:dose.chemical,amount:Number(dose.amount),unit:dose.unit,source:'local-v5-migration'})}}write(merge([],events));localStorage.setItem('j365_v1_migrated','1')}
 function setTab(tab){document.querySelectorAll('.tabs button').forEach(b=>{const selected=b.dataset.tab===tab;b.classList.toggle('active',selected);b.setAttribute('aria-pressed',String(selected));b.setAttribute('aria-controls','tab-'+b.dataset.tab)});document.querySelectorAll('.tab').forEach(p=>p.hidden=p.id!==`tab-${tab}`)}
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
-function label(e){if(isCondition(e))return conditionText(e.operating_condition.key,e.operating_condition.value);if(e.type==='soak')return `${e.bathers} bather(s), ${e.duration_minutes} min, ${e.temperature_f||'?'}°F`;if(e.type==='chemistry')return [['FC',e.fc_ppm],['CC',e.cc_ppm],['pH',e.ph],['TA',e.ta_ppm],['CH',e.ch_ppm],['CYA',e.cya_ppm],['Borates',e.borates_ppm]].filter(x=>x[1]!=null).map(x=>x.join(' ')).join(', ');if(e.type==='chemical_addition')return `${e.amount} ${e.unit} ${e.product}`;if(e.type==='maintenance'){const activity=e.activity==='custom'&&e.custom_activity?e.custom_activity:e.activity.replaceAll('_',' ');return activity+(e.product?` — ${e.product}`:'')+(e.filter_set?` — ${filterDisplayName(e.filter_set)}`:'')}if(e.type==='water_change')return `${e.full?'Full':'Partial'} water change${e.gallons?` — ${e.gallons} gal`:''}`;if(e.type==='water_top_off')return `Top-off — ${e.volume_estimated?'≈':''}${e.gallons} gal`;return e.notes||e.type}
+function label(e){if(isCondition(e))return conditionText(e.operating_condition.key,e.operating_condition.value);if(e.type==='soak')return `${e.bathers} bather(s), ${e.duration_minutes} min, ${e.temperature_f||'?'}°F`;if(e.type==='chemistry')return [['FC',e.fc_ppm],['CC',e.cc_ppm],['pH',e.ph],['TA',e.ta_ppm],['CH',e.ch_ppm],['CYA',e.cya_ppm],['Borates',e.borates_ppm]].filter(x=>x[1]!=null).map(x=>x.join(' ')).join(', ');if(e.type==='chemical_addition')return `${e.amount} ${e.unit} ${e.product}`;if(e.type==='maintenance'){const activity=e.activity==='custom'&&e.custom_activity?e.custom_activity:e.activity.replaceAll('_',' ');return activity+(e.product?` — ${e.product}`:'')+(e.filter_set?` — ${filterDisplayName(e.filter_set)}`:'')}if(e.type==='water_change')return `${e.full?'Full':'Partial'} water change${e.gallons?` — ${e.gallons} gal`:''}${e.filter_set?' · '+filterDisplayName(e.filter_set):''}`;if(e.type==='water_top_off')return `Top-off — ${e.volume_estimated?'≈':''}${e.gallons} gal`;return e.notes||e.type}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function render(){const events=read().sort((a,b)=>compareSpa(b,a));$('history').innerHTML=events.length?events.slice(0,50).map(e=>`<div class="entry"><small>${esc(e.timestamp.replace('T',' '))}</small><strong>${esc(e.type.replaceAll('_',' '))} — ${esc(label(e))}</strong>${e.notes?`<small>${esc(e.notes)}</small>`:''}</div>`).join(''):'No events yet.'}
 function applyChemistryContext(events){for(const event of events){for(const [field,key] of [['waterAppearance','water_appearance'],['waterOdor','water_odor'],['coverCondition','cover_condition']])if($(field).value)event[key]=$(field).value;if(['left_open','blown_open'].includes($('coverCondition').value)&&num($('coverOpenMinutes').value)!=null)event.cover_open_minutes=num($('coverOpenMinutes').value);if(event.type==='chemical_addition'){if($('additionReason').value)event.addition_reason=$('additionReason').value;if(num($('circulationMinutes').value)!=null)event.circulation_minutes=num($('circulationMinutes').value)}}}
@@ -393,15 +402,16 @@ $('maintenanceForm').onsubmit=async e=>{
   }
   if(a.startsWith('water_')&&!(gallons>0)){alert('Enter the gallons added or replaced (≈ is fine).');return}
   if(a==='water_change_full'){
+    if(!validateFillPreparation())return;
     const previousFillId=fillAt(ts,spaEntryMetadata(ts).timestamp_instant),newFillId=`fill-${ts.slice(0,10)}-${id().slice(0,8)}`,source=$('waterSource').value,events=[];
     const purgeChoice=$('purgeProduct').value,cleanerChoice=$('shellCleaner').value;
     const purgeProduct=purgeChoice==='other'?text($('otherPurgeProduct').value,200):purgeChoice;
     const shellCleaner=cleanerChoice==='other'?text($('otherShellCleaner').value,200):cleanerChoice;
     if(purgeChoice==='other'&&!purgeProduct){alert('Enter the plumbing-purge product.');return}
     if(cleanerChoice==='other'&&!shellCleaner){alert('Enter the shell-cleaning product.');return}
-    if(purgeChoice!=='none')events.push({...base('maintenance',ts),fill_cycle_id:previousFillId,activity:'custom',custom_activity:'Plumbing purge',product:purgeProduct,notes});
-    if(cleanerChoice!=='none')events.push({...base('maintenance',ts),fill_cycle_id:previousFillId,activity:'custom',custom_activity:'Shell cleaning',product:shellCleaner,notes});
-    events.push({...base('water_change',ts),fill_cycle_id:previousFillId,full:true,gallons,water_source:source,new_fill_cycle_id:newFillId,starting_cya_ppm:num($('fillCya').value)??0,...refillEquipmentFields(),notes});
+    if(!['none','logged'].includes(purgeChoice))events.push({...base('maintenance',ts),fill_cycle_id:previousFillId,activity:'custom',custom_activity:'Plumbing purge',product:purgeProduct,notes});
+    if(!['none','logged'].includes(cleanerChoice))events.push({...base('maintenance',ts),fill_cycle_id:previousFillId,activity:'custom',custom_activity:'Shell cleaning',product:shellCleaner,notes});
+    events.push({...base('water_change',ts),fill_cycle_id:previousFillId,full:true,gallons,water_source:source,new_fill_cycle_id:newFillId,filter_set:$('fillFilterSet').value,preparation:{plumbing_purge:purgeChoice,shell_cleaning:cleanerChoice},starting_cya_ppm:num($('fillCya').value)??0,...refillEquipmentFields(),notes});
     const initial={};for(const [field,key] of [['fillPh','ph'],['fillTa','ta_ppm'],['fillCh','ch_ppm'],['fillFc','fc_ppm'],['fillTemp','temperature_f']]){const value=num($(field).value);if(value!=null)initial[key]=value}
     if($('fillPhBound')?.checked){delete initial.ph;initial.ph_bounds={operator:'>=',value:8}}
     if(Object.keys(initial).length)events.push({...base('chemistry',ts),fill_cycle_id:newFillId,...initial,measurement_context:'initial_fill_before_balancing',notes});
@@ -410,8 +420,13 @@ $('maintenanceForm').onsubmit=async e=>{
     save(events,'New fill cycle saved',false);
     if(session){await syncConfig();await syncMonths([...new Set(events.map(event=>event.timestamp.slice(0,7)))])}
   }else{
-    let event;if(a==='water_change_partial'){event={...base('water_change',ts),full:false,gallons,water_source:$('waterSource').value,notes}}else if(a==='water_top_off'){event={...base('water_top_off',ts),gallons,water_source:$('waterSource').value,softened:$('waterSource').value==='softened',notes}}else{event={...base('maintenance',ts),activity:a,notes};if(a.startsWith('filter_'))event.filter_set=$('filterSet').value;if($('component').value)event.component=text($('component').value,200);if(a==='uv_bulb_replace')event.brand_model=text($('component').value,200);if(a==='custom')event.custom_activity=text($('customActivity').value,200);if(cost!=null)event.cost=cost}
-    save([event],'Maintenance saved');
+    if(a==='water_change_partial')save([{...base('water_change',ts),full:false,gallons,water_source:$('waterSource').value,notes}],'Maintenance saved');
+    else if(a==='water_top_off')save([{...base('water_top_off',ts),gallons,water_source:$('waterSource').value,softened:$('waterSource').value==='softened',notes}],'Maintenance saved');
+    else{
+      const batch=serviceBatch(ts,a,notes,cost);
+      if(!batch)return;
+      save(batch,'Maintenance saved');
+    }
   }
   form.reset();fillNow();maintenanceUI();
 };
@@ -540,7 +555,15 @@ function serviceInterval(key,fallback){const value=config?.maintenance?.reminder
 function filterDisplayName(value){return config?.maintenance?.filter_set_labels?.[value]??({A:'PoolPure Filter',B:'Jacuzzi Filter'}[value])??value}
 function serviceLast(activity,events,now=Date.now()){
  const eligible=e=>compareSpa(e,new Date(now).toISOString())<=0;
- const matches=events.filter(e=>eligible(e)&&(activity==='water_change_full'?e.type==='water_change'&&e.full:e.type==='maintenance'&&(e.activity===activity||activity==='filter_swap'&&e.activity==='filter_replace'))).sort(timelineOrder);
+ if(activity==='filter_swap'){
+   // A refill confirms the installed set; keeping the same set isn't a new swap.
+   let installed=null;
+   for(const e of events.filter(e=>eligible(e)&&(e.type==='water_change'&&e.full&&e.filter_set||e.type==='maintenance'&&['filter_swap','filter_replace'].includes(e.activity))).sort(timelineOrder)){
+     if(e.type==='maintenance'||installed?.filter_set!==e.filter_set)installed=e;
+   }
+   return installed;
+ }
+ const matches=events.filter(e=>eligible(e)&&(activity==='water_change_full'?e.type==='water_change'&&e.full:e.type==='maintenance'&&e.activity===activity)).sort(timelineOrder);
  if(activity!=='filter_rinse')return matches.at(-1);
  const installed=serviceLast('filter_swap',events,now);
  // Without an installation record, retain the old rinse reminder. Once
@@ -558,6 +581,11 @@ function applyServicePatch(value,patch){return {...value,maintenance:{...value.m
 function serviceSettingsStatus(message){if(document.querySelector&&$('serviceSettingsStatus'))$('serviceSettingsStatus').textContent=message}
 function renderServiceSettings(){
  if(!document.querySelector)return;const select=$('filterSet'),selected=select.value,ids=[...new Set(['A','B',...(config?.maintenance?.filter_sets??[])])];select.innerHTML=ids.map(value=>'<option value="'+esc(value)+'">'+esc(filterDisplayName(value))+'</option>').join('')+'<option value="Unknown">Unknown</option>';select.value=ids.includes(selected)||selected==='Unknown'?selected:'A';
+ for(const field of document.querySelectorAll('#fillFilterSet,#serviceExtras [data-filter]')){
+   const value=field.value;
+   field.innerHTML='<option value="">Choose filter set</option>'+ids.map(id=>'<option value="'+esc(id)+'">'+esc(filterDisplayName(id))+'</option>').join('');
+   if(ids.includes(value))field.value=value;
+ }
  if(!serviceSettingsDirty){for(const [, ,key,fallback]of SERVICE_TASKS)if($('serviceDays-'+key))$('serviceDays-'+key).value=serviceInterval(key,fallback);for(const set of ['A','B'])if($('serviceFilter-'+set))$('serviceFilter-'+set).value=filterDisplayName(set)}
 }
 async function syncServiceSettings(){
@@ -1571,12 +1599,12 @@ function setupFriendlyUI(){
   const readings=$('fc').closest('.two');for(const key of ['fc','ph','ta','ch','cya','cc'])readings.appendChild($(key).parentElement);
   const dose=group('Calculate or record an addition',chem,more),calc=chem.querySelector('.calcbox');dose.appendChild(calc);const doseHeading=$('doses').previousElementSibling;dose.appendChild(doseHeading);dose.appendChild($('doses'));dose.appendChild($('addDose'));const hint=document.createElement('p');hint.className='help';hint.textContent='Test → add → log your next test whenever you test again. Choose “Add calculated dose” to confirm the actual amount and time added; it also saves your entered test without duplicating it. Suggestions alone are never logged as additions. Other additions can still be entered below.';dose.prepend(hint);
   const maint=$('maintenanceForm'),extra=group('More details — cost and notes',maint,$('saveMaintenance'));moveField('maintenanceCost',extra);moveField('maintenanceNotes',extra);
-  let fillStep=0;const steps=['Purge and clean','Refill','Initial measurements'],panels=steps.map(()=>document.createElement('div')),wizard=document.createElement('div');wizard.id='fillWizard';wizard.hidden=true;const progress=document.createElement('p');progress.className='help';wizard.appendChild(progress);panels.forEach(panel=>wizard.appendChild(panel));$('newFillFields').before(wizard);const cleanRow=$('purgeProduct').closest('.two');panels[0].appendChild(cleanRow);panels[0].appendChild($('otherPurgeField'));panels[0].appendChild($('otherShellCleanerField'));panels[1].appendChild($('waterFields'));const initialHeading=$('fillPh').closest('.two').previousElementSibling;panels[2].appendChild(initialHeading);panels[2].appendChild($('fillPh').closest('.two'));panels[2].appendChild($('newFillFields').querySelector('.help'));$('newFillFields').remove();const replacement=document.createElement('div');replacement.id='newFillFields';replacement.hidden=true;maint.appendChild(replacement);
+  let fillStep=0;const steps=['Filter and cleaning','Refill','Initial measurements'],panels=steps.map(()=>document.createElement('div')),wizard=document.createElement('div');wizard.id='fillWizard';wizard.hidden=true;const progress=document.createElement('p');progress.className='help';wizard.appendChild(progress);panels.forEach(panel=>wizard.appendChild(panel));$('newFillFields').before(wizard);const cleanRow=$('purgeProduct').closest('.two');panels[0].appendChild(cleanRow);panels[0].appendChild($('otherPurgeField'));panels[0].appendChild($('otherShellCleanerField'));panels[1].appendChild($('waterFields'));const initialHeading=$('fillPh').closest('.two').previousElementSibling;panels[2].appendChild(initialHeading);panels[2].appendChild($('fillPh').closest('.two'));panels[2].appendChild($('newFillFields').querySelector('.help'));$('newFillFields').remove();const replacement=document.createElement('div');replacement.id='newFillFields';replacement.hidden=true;maint.appendChild(replacement);
   const buttons=document.createElement('div');buttons.className='wizard-actions';const back=document.createElement('button'),next=document.createElement('button');back.type=next.type='button';back.className=next.className='secondary';back.textContent='Back';next.textContent='Next';buttons.append(back,next);wizard.appendChild(buttons);
   function showStep(){const full=$('maintenanceActivity').value==='water_change_full';wizard.hidden=!full;panels.forEach((panel,i)=>panel.hidden=full&&i!==fillStep);$('waterFields').hidden=!$('maintenanceActivity').value.startsWith('water_');if(!full){wizard.before($('waterFields'))}else if($('waterFields').parentElement!==panels[1])panels[1].appendChild($('waterFields'));progress.textContent=`Step ${fillStep+1} of 3 · ${steps[fillStep]}`;back.hidden=fillStep===0;next.hidden=fillStep===2;$('saveMaintenance').hidden=full&&fillStep!==2}
-  function validStep(){for(const field of panels[fillStep].querySelectorAll('input,select'))if(!field.checkValidity()){field.reportValidity();return false}if(fillStep===0){if($('purgeProduct').value==='other'&&!$('otherPurgeProduct').value.trim()){alert('Enter the purge product.');return false}if($('shellCleaner').value==='other'&&!$('otherShellCleaner').value.trim()){alert('Enter the cleaning product.');return false}}if(fillStep===1&&!(Number($('gallons').value)>0)){alert('Enter the gallons replaced.');return false}return true}
+  function validStep(){for(const field of panels[fillStep].querySelectorAll('input,select'))if(!field.checkValidity()){field.reportValidity();return false}if(fillStep===0&&!validateFillPreparation())return false;if(fillStep===1&&!(Number($('gallons').value)>0)){alert('Enter the gallons replaced.');return false}return true}
   back.onclick=()=>{fillStep=Math.max(0,fillStep-1);showStep()};next.onclick=()=>{if(validStep()){fillStep=Math.min(2,fillStep+1);showStep()}};
-  const originalMaintenanceUI=maintenanceUI;maintenanceUI=function(){originalMaintenanceUI();showStep()};$('maintenanceActivity').onchange=()=>{fillStep=0;maintenanceUI()};maintenanceUI();
+  const originalMaintenanceUI=maintenanceUI;maintenanceUI=function(){originalMaintenanceUI();if($('maintenanceActivity').value!=='water_change_full')fillStep=0;showStep()};$('maintenanceActivity').onchange=maintenanceUI;maintenanceUI();
   const originalRender=render;render=function(){originalRender();for(const entry of $('history').querySelectorAll('.entry')){const details=document.createElement('details'),summary=document.createElement('summary'),strong=entry.querySelector('strong');summary.textContent=strong.textContent;strong.remove();details.appendChild(summary);while(entry.firstChild)details.appendChild(entry.firstChild);entry.appendChild(details);const record=activeEvents().find(e=>e.id===entry.querySelector('[data-edit]')?.dataset.edit);if(record){for(const key of ['jet_air_use','air_on_minutes','water_appearance','water_odor','cover_condition','cover_open_minutes','addition_reason','circulation_minutes'])if(record[key]!=null){const line=document.createElement('p');line.className='help';line.textContent=key.replaceAll('_',' ')+': '+String(record[key]).replaceAll('_',' ');details.appendChild(line)}}}const candidates=[],serviceEvents=activeEvents();for(const [activity,name,key,fallback] of SERVICE_TASKS){const last=serviceLast(activity,serviceEvents);if(last)candidates.push({name:serviceTaskName(activity,name,serviceEvents),left:serviceInterval(key,fallback)-daysSince(last.timestamp)})}candidates.sort((a,b)=>a.left-b.left);const next=candidates[0];$('nextService').textContent=next?'Next maintenance: '+next.name+' · '+(next.left<0?Math.abs(next.left)+' days overdue':next.left===0?'due today':'in '+next.left+' days'):'Log maintenance to establish due dates.'};
   const originalBackup=renderBackup;renderBackup=function(){originalBackup();if(!syncing)updateEventSyncState();};
   setTab('home');
@@ -3716,6 +3744,107 @@ function setupTrendScreen(){
   `;
   document.head.append(style);
 }
+function validateFillPreparation(){
+  const missing=['fillFilterSet','purgeProduct','shellCleaner'].find(id=>!$(id).value);
+  const other=$('purgeProduct').value==='other'&&!$('otherPurgeProduct').value.trim()?'otherPurgeProduct':
+    $('shellCleaner').value==='other'&&!$('otherShellCleaner').value.trim()?'otherShellCleaner':null;
+  const error=$('fillPrepError');
+  error.hidden=!(missing||other);
+  error.textContent=missing?'Choose the installed filter set and answer both cleaning questions.':other?'Enter the other cleaning product.':'';
+  if(missing||other)$(missing||other).focus();
+  return error.hidden;
+}
+
+function cleaningName(key){
+  return key==='shell_clean'?'Shell cleaning':key==='plumbing_purge'?'Plumbing purge':null;
+}
+function serviceBatch(ts,first,notes,cost){
+  const invalid=message=>{alert(message);return null;};
+  const events=[],seen=new Set();
+  for(const row of [null,...$('serviceExtras').children]){
+    const activity=row?row.querySelector('select').value:first;
+    if(!activity)return invalid('Choose an activity for each item or remove the empty item.');
+    const event={...base('maintenance',ts),activity};
+    const value=(id,selector)=>text((row?row.querySelector(selector):$(id)).value,200);
+    if(activity.startsWith('filter_')){
+      event.filter_set=value('filterSet','[data-filter]');
+      if(!event.filter_set)return invalid('Choose a filter set for each filter task.');
+    }else if(cleaningName(activity)){
+      const box=row||$('serviceProduct'),choice=box.querySelector('[data-product]').value;
+      event.product=choice==='other'?text(box.querySelector('input').value,200):choice;
+      if(!event.product)return invalid('Choose a product for '+cleaningName(activity)+'.');
+      event.activity='custom';event.custom_activity=cleaningName(activity);
+    }else if(activity==='custom'){
+      event.custom_activity=value('customActivity','[data-detail]');
+      if(!event.custom_activity)return invalid('Describe the other service item.');
+    }else{
+      const detail=value('component','[data-detail]');
+      if(detail)event.component=detail;
+      if(activity==='uv_bulb_replace')event.brand_model=detail;
+    }
+    const key=JSON.stringify([event.activity,event.filter_set,event.custom_activity,event.component]);
+    if(seen.has(key))return invalid('This service item appears twice. Remove the duplicate before saving.');
+    if(['filter_swap','filter_replace'].includes(activity)&&events.some(e=>['filter_swap','filter_replace'].includes(e.activity)))return invalid('Choose just one installed filter set per service entry.');
+    seen.add(key);
+    if(!row){event.notes=notes;if(cost!=null)event.cost=cost;}
+    events.push(event);
+  }
+  return events;
+}
+
+function setupServiceItems(form,select){
+  const extras=$('serviceExtras'),add=$('addServiceItem');
+  const separate=a=>a==='spa_drained'||a.startsWith('water_')||a.startsWith('exposure_');
+  const special=[...select.options].filter(o=>separate(o.value));
+  function product(box,a){
+    if(box.dataset.activity===a)return;
+    box.dataset.activity=a;box.replaceChildren();box.hidden=!cleaningName(a);
+    if(box.hidden)return;
+    const source=$(a==='shell_clean'?'shellCleaner':'purgeProduct');
+    const field=document.createElement('select');field.dataset.product='';field.setAttribute('aria-label',cleaningName(a)+' product');
+    field.add(new Option('Choose cleaning product',''));
+    for(const o of source.options)if(o.value&&!['none','logged'].includes(o.value))field.add(new Option(o.text.replace(/^Yes · /,''),o.value));
+    const custom=document.createElement('input');custom.hidden=true;custom.maxLength=200;custom.placeholder='Other product';custom.setAttribute('aria-label','Other product');
+    field.onchange=()=>{custom.hidden=field.value!=='other';};
+    box.append(field,custom);
+  }
+  function refresh(){
+    const count=extras.children.length;
+    const summary=$('maintenanceCost').closest('details')?.querySelector('summary');
+    if(summary)summary.textContent=count?'Cost and notes · first item only':'More details — cost and notes';
+    for(const o of special)o.disabled=!!count||o.hidden;
+    add.hidden=separate(select.value);
+    product($('serviceProduct'),select.value);
+    if(!add.hidden)$('saveMaintenance').textContent=count?'Save '+(count+1)+' service items':'Save maintenance';
+  }
+  add.onclick=()=>{
+    const row=document.createElement('div');row.className='service-item';
+    row.innerHTML='<select class="service-item-activity" aria-label="Additional service activity"><option value="">Choose activity</option></select><select data-filter aria-label="Filter set" hidden></select><div data-cleaner hidden></div><input data-detail maxlength="200" hidden><button type="button" class="secondary">Remove item</button>';
+    const activity=row.querySelector('select'),filter=row.querySelector('[data-filter]'),detail=row.querySelector('input');
+    for(const o of select.options)if(!separate(o.value))activity.add(new Option(o.text,o.value));
+    filter.innerHTML=$('fillFilterSet').innerHTML;
+    activity.onchange=()=>{
+      const a=activity.value;
+      filter.hidden=!a.startsWith('filter_');
+      product(row.querySelector('[data-cleaner]'),a);
+      detail.hidden=!a||!filter.hidden||!!cleaningName(a);
+      detail.value='';detail.placeholder=a==='custom'?'Describe activity':'Component / model (optional)';
+      detail.setAttribute('aria-label',detail.placeholder);
+    };
+    row.querySelector('button').onclick=()=>{row.remove();refresh();};
+    extras.append(row);refresh();activity.focus();
+  };
+  const oldUI=maintenanceUI;
+  maintenanceUI=function(){oldUI();refresh();};
+  select.onchange=maintenanceUI;
+  form.addEventListener('reset',()=>{
+    extras.replaceChildren();$('fillPrepError').hidden=true;
+    queueMicrotask(refresh);
+  });
+  $('fillPreparation').addEventListener('change',()=>{$('fillPrepError').hidden=true;});
+  refresh();
+}
+
 // Move existing owner controls, preserving input values, drafts and listeners.
 function setupServiceDashboard(){
   if(typeof window==='undefined'||!document.querySelector||guestPage())return;
@@ -3776,7 +3905,7 @@ function setupServiceDashboard(){
     const state=appWorkflowState,select=$('maintenanceActivity');
     const signature=state.signature(form);
     const hasDraft=(signature!==state.baselines.get(form)&&signature!==quickSelection)||state.dateDirty.has(form);
-    if(activity&&!hasDraft){
+    if(activity&&!hasDraft&&![...select.options].find(o=>o.value===activity)?.disabled){
       select.value=activity;
       select.dispatchEvent(new Event('change',{bubbles:true}));
       const installed=serviceLast('filter_swap',activeEvents())?.filter_set;
@@ -3807,7 +3936,10 @@ function setupServiceDashboard(){
     document.body.classList.toggle('spa-drained',!!drain);
     for(const b of document.querySelectorAll('.tabs button'))if(b.dataset.tab!=='maintenance')b.disabled=!!drain;
     gear.disabled=!!drain;
-    for(const o of unavailable)o.hidden=o.disabled=!!drain;
+    for(const o of unavailable){
+      o.hidden=!!drain;
+      o.disabled=!!drain||!!$('serviceExtras').children.length;
+    }
     if(!drain)return;
     status.innerHTML='<strong>Drained · Out of service</strong><p class="help">Since '+esc(historyDay(drain)+' · '+historyClock(drain))+'. Log service below or start a new fill when refilled.</p>';
     if(select.selectedOptions[0]?.disabled){
@@ -3819,11 +3951,7 @@ function setupServiceDashboard(){
     if(service.hidden)setTab('maintenance');
     if(entering&&!service.hidden)window.requestAnimationFrame?.(()=>window.scrollTo(0,0));
   }
-  $('maintenanceActivity').addEventListener('change',()=>{
-    if($('maintenanceActivity').value==='water_change_full'&&drainedAt(activeEvents())){
-      $('purgeProduct').value=$('shellCleaner').value='none';cleanerUI();
-    }
-  });
+  setupServiceItems(form,select);
   form.addEventListener('submit',e=>{
     const activity=$('maintenanceActivity').value;
     if((!status.hidden&&select.selectedOptions[0]?.disabled)||(needsWater(activity)&&drainedAt(activeEvents(),entryTime(timestamp(form))))){
@@ -3843,6 +3971,12 @@ function setupServiceDashboard(){
   };
   const style=document.createElement('style');
   style.textContent=`
+  #fillPreparation{display:block}
+  #fillPrepError{color:#ffd490}
+  .service-item{padding:12px 0 0;margin:14px 0;border-top:1px solid #385362}
+  .service-item button{width:auto;font-size:13px}
+  #addServiceItem{margin:12px 0}
+  #serviceExtras [hidden],#serviceProduct [hidden]{display:none!important}
   .spa-drained #spaContext,.spa-drained #tabletTracking{display:none!important}
   body.app-ui.spa-drained .tabs,body.spa-drained #openSettings,body.spa-drained #runningJets{display:none!important}
   body.app-ui.spa-drained{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
@@ -4734,7 +4868,7 @@ function setupAppWorkflow(){
       if(Number.isFinite(converted)&&converted>0){$('calculatedActualAmount').value=Number(converted.toFixed(4));$('calculatedActualUnit').value=u;}
     }
   };
-  const safeActivity=a=>!['water_change_full','spa_drained'].includes(a)&&[...$('maintenanceActivity').options].some(o=>o.value===a&&!o.disabled);
+  const safeActivity=a=>!['water_change_full','spa_drained','shell_clean','plumbing_purge'].includes(a)&&[...$('maintenanceActivity').options].some(o=>o.value===a&&!o.disabled);
   if(safeActivity(prefs.service)){$('maintenanceActivity').value=prefs.service;maintenanceUI();}
   const originalOpen=openExpandedChart;openExpandedChart=function(key,outlook=null){originalOpen(key,outlook);if(outlook)return;const preset=prefs.chartPresets?.[key],view=prefs.chartViews?.[key];if(['24h','7d','14d','Fill'].includes(preset))document.querySelector('[data-chart-preset="'+preset+'"]')?.click();else if(view&&Number.isFinite(view.start)&&Number.isFinite(view.end)&&view.end>view.start&&view.end-view.start<=366*86400000){$('chartStart').value=chartInputTime(view.start);$('chartEnd').value=chartInputTime(view.end);updateExpandedChart();}};
   document.querySelector('.chart-quick-controls').addEventListener('click',e=>{const preset=e.target.closest('[data-chart-preset]');if(!outlookView&&preset&&expandedChartKey){prefs.chartPresets={...prefs.chartPresets,[expandedChartKey]:preset.dataset.chartPreset};persist();}});

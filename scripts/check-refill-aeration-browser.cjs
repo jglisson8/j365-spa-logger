@@ -65,6 +65,17 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   assert.equal(await page.locator('#maintenanceActivity').inputValue(),'water_change_full');
   assert.equal(await page.evaluate(()=>activeEvents().length),0);
   const next=page.locator('#fillWizard .wizard-actions button:last-child');
+  const prepare=async(set,purge,shell)=>{
+    for(const id of ['fillFilterSet','purgeProduct','shellCleaner'])assert.equal(await page.inputValue('#'+id),'');
+    await next.tap();
+    assert.ok(await page.locator('#fillPrepError').isVisible());
+    await page.selectOption('#fillFilterSet',set);
+    await page.selectOption('#purgeProduct',purge);
+    await page.selectOption('#shellCleaner',shell);
+  };
+  await prepare('A','Ahh-Some','water only');
+  await page.locator('#fillWizard').scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(root,'artifacts',engine+'-fill-prep.png')});
   await next.tap();await next.tap();
   for(const [id,value] of Object.entries({fillFc:'0',fillPh:'7.3',fillTa:'210',fillCh:'175',fillTemp:'104'}))await page.locator('#'+id).fill(value);
   await page.locator('#saveMaintenance').tap();
@@ -82,6 +93,27 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   await page.locator('#refillStopAeration').tap();
   const history=await page.evaluate(()=>activeEvents());
   assert.equal(history.filter(e=>e.type==='water_change').length,1);
+  assert.equal(history.find(e=>e.full).filter_set,'A');
+  assert.ok(history.some(e=>e.custom_activity==='Plumbing purge'&&e.product==='Ahh-Some'));
+  const batch=async()=>{
+    await page.selectOption('#maintenanceActivity','filter_clean');
+    await page.selectOption('#filterSet','B');
+    await page.locator('#addServiceItem').tap();
+    await page.selectOption('.service-item-activity','quartz_sleeve_clean');
+    await page.locator('#addServiceItem').tap();
+    await page.locator('.service-item-activity').last().selectOption('shell_clean');
+    await page.locator('#serviceExtras [data-product]:visible').selectOption('50/50 water and white vinegar');
+    const before=await page.evaluate(()=>activeEvents().map(e=>e.id));
+    await page.locator('#saveMaintenance').tap();
+    const added=await page.evaluate(ids=>activeEvents().filter(e=>!ids.includes(e.id)),before);
+    assert.equal(added.length,3);assert.equal(new Set(added.map(e=>e.timestamp)).size,1);
+    assert.ok(added.some(e=>e.activity==='filter_clean'&&e.filter_set==='B'));
+    assert.ok(added.some(e=>e.activity==='quartz_sleeve_clean'));
+    assert.ok(added.some(e=>e.custom_activity==='Shell cleaning'&&e.product==='50/50 water and white vinegar'));
+  };
+  await batch();
+  await page.locator('#undoLastSave').tap();
+  assert.equal(await page.evaluate(()=>activeEvents().length),history.length);
   assert.equal(history.filter(e=>e.type==='chemistry').length,1);
   const jets=history.filter(e=>e.exposure?.kind==='jets');assert.equal(jets.length,1);
   assert.ok(jets[0].exposure.duration_minutes>=5&&jets[0].exposure.duration_minutes<6);
@@ -109,6 +141,7 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   const options=await page.locator('#maintenanceActivity').evaluate(s=>[...s.options].filter(o=>!o.hidden&&!o.disabled).map(o=>o.value));
   assert.ok(options.includes('equipment_repair')&&options.includes('water_change_full'));
   assert.ok(!options.some(id=>/^(spa_drained|water_top_off|water_change_partial|exposure_)/.test(id)));
+  await batch();
   await page.selectOption('#maintenanceActivity','equipment_repair');
   await page.locator('#saveMaintenance').tap();
   assert.ok(await page.evaluate(()=>activeEvents().some(e=>e.activity==='equipment_repair')));
@@ -116,10 +149,12 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   await page.clock.fastForward(120000);
   await page.locator('[data-service-log="water_change_full"]').first().tap();
   assert.equal(await page.locator('#maintenanceActivity').inputValue(),'water_change_full');
-  assert.equal(await page.locator('#purgeProduct').inputValue(),'none');
+  await prepare('B','none','logged');
   await next.tap();await next.tap();
   await page.locator('#saveMaintenance').tap();
   assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.type==='water_change').length),2);
+  assert.equal(await page.evaluate(()=>serviceLast('filter_swap',activeEvents()).filter_set),'B');
+  assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.custom_activity==='Shell cleaning').length),2);
   assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.type==='chemistry').length),1);
   assert.ok(await page.locator('#drainStatus').isHidden());
   assert.ok(await page.locator('[data-tab="soak"]').isEnabled());
