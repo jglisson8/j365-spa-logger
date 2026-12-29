@@ -132,9 +132,36 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   assert.ok(await page.locator('[data-tab="soak"]').isDisabled());
   await page.evaluate(()=>window.scrollTo(0,0));
   await page.screenshot({path:path.join(root,'artifacts',engine+'-drained.png')});
-  assert.ok(await page.locator('.tabs').isHidden());
-  assert.ok(await page.locator('#openSettings').isHidden());
-  for(const tab of ['history','chemistry','soak','settings','trends']){
+  assert.deepEqual(await page.locator('.tabs button:visible').evaluateAll(xs=>xs.map(x=>x.dataset.tab).sort()),['history','maintenance','trends']);
+  await page.locator('#openSettings').tap();
+  assert.ok(await page.locator('#operatingSettings').isVisible());
+  await page.locator('[data-tab="history"]').tap();
+  assert.match(await page.locator('#history').textContent(),/Spa drained/);
+  await page.locator('#history .entry summary').first().tap();
+  await page.evaluate(()=>render());
+  assert.ok(await page.locator('#historySheet').isVisible());
+  await page.evaluate(()=>document.querySelector('#historySheet').close());
+  await page.locator('[data-tab="trends"]').tap();
+  const checkArchive=async target=>{
+    for(const key of ['fc_ppm','ph','ta_ppm']){
+      assert.ok(await page.evaluate(({target,key})=>{
+        const meta=chartInspection.get(target+'-'+key);
+        return meta&&meta.end===chartTime(drainedAt(activeEvents()))&&!meta.projection&&meta.plotted.length;
+      },{target,key}));
+      if(target==='expandedChart')break;
+    }
+  };
+  await checkArchive('trendCharts');
+  assert.equal(await page.locator('#trendCharts [data-forecast-retest]').count(),0);
+  assert.equal(await page.locator('#trendCharts [data-now-line]').count(),0);
+  assert.equal(await page.locator('#trendCharts [data-chart-trend="forecast"]').count(),0);
+  await page.screenshot({path:path.join(root,'artifacts',engine+'-archive.png')});
+  await page.locator('[data-expand-chart="fc_ppm"]').tap();
+  await checkArchive('expandedChart');
+  await page.locator('[data-chart-preset="7d"]').tap();
+  await checkArchive('expandedChart');
+  await page.locator('#closeChart').tap();
+  for(const tab of ['chemistry','soak']){
     await page.evaluate(name=>setTab(name),tab);
     assert.ok(await page.locator('#tab-maintenance').isVisible());
   }
@@ -145,11 +172,20 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   await page.selectOption('#maintenanceActivity','equipment_repair');
   await page.locator('#saveMaintenance').tap();
   assert.ok(await page.evaluate(()=>activeEvents().some(e=>e.activity==='equipment_repair')));
-  assert.ok(await page.locator('.tabs').isHidden());
+  assert.ok(await page.locator('#drainStatus').isVisible());
   await page.clock.fastForward(120000);
   await page.locator('[data-service-log="water_change_full"]').first().tap();
   assert.equal(await page.locator('#maintenanceActivity').inputValue(),'water_change_full');
-  await prepare('B','none','logged');
+  assert.equal(await page.inputValue('#shellCleaner'),'logged');
+  assert.equal(await page.inputValue('#purgeProduct'),'');
+  assert.equal(await page.inputValue('#fillFilterSet'),'','cleaning a spare is not a swap');
+  const work=await page.locator('#drainWork').textContent();
+  assert.equal(await page.locator('#drainWork small').count(),1);
+  assert.match(work,/quartz sleeve/i);assert.match(work,/repair/i);assert.match(work,/white vinegar/i);
+  await page.locator('#fillWizard').scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(root,'artifacts',engine+'-drain-work.png')});
+  await page.selectOption('#fillFilterSet','B');
+  await page.selectOption('#purgeProduct','none');
   await next.tap();await next.tap();
   await page.locator('#saveMaintenance').tap();
   assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.type==='water_change').length),2);

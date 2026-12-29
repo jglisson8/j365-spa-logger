@@ -5,7 +5,9 @@ function precedingFillEvents(events,anchor){
  const fill=effectiveModelFill(anchor,events),cutoff=modelTime(anchor);
  const boundary=events.find(e=>e.type==='water_change'&&e.full&&e.new_fill_cycle_id===fill),start=modelTime(boundary)??(boundary?chartTime(boundary):null);
  if(!fill||start==null||cutoff==null||start>cutoff)return [];
- return events.filter(e=>chartTime(e)<start&&effectiveModelFill(e,events)!==fill);
+ const boundaries=events.filter(e=>GuestModelContext.isDrain(e)||e.type==='water_change'&&e.full);
+ return events.filter(e=>chartTime(e)<start&&effectiveModelFill(e,events)!==fill&&
+   (e.type==='maintenance'||isCondition(e)||!drainedAt(boundaries,chartTime(e))));
 }
 function cyaDecayRate(rows,target){
  if(!rows.length)return null;

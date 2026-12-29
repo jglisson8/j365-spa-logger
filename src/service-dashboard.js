@@ -1,3 +1,57 @@
+// Work belongs to the drain interval, not necessarily the refill's fill_cycle_id.
+function refillServiceReview(events,at){
+  const drain=Number.isFinite(at)&&drainedAt(events,at);
+  if(!drain)return {items:[],answers:{}};
+  const start=chartTime(drain);
+  const items=events.filter(e=>{
+    if(e.type!=='maintenance'||GuestModelContext.isDrain(e)||isCondition(e))return false;
+    const t=modelTime(e);
+    return t!=null&&t>=start&&t<=at;
+  }).sort(timelineOrder);
+  const logged=key=>items.some(e=>e.activity==='custom'&&e.custom_activity===cleaningName(key))?'logged':'';
+  const installs=items.filter(e=>['filter_swap','filter_replace'].includes(e.activity));
+  const latest=installs.at(-1);
+  const conflict=latest&&installs.some(e=>modelTime(e)===modelTime(latest)&&e.filter_set!==latest.filter_set);
+  return {items,answers:{
+    fillFilterSet:!conflict&&latest?.filter_set!=='Unknown'?latest?.filter_set:'',
+    purgeProduct:logged('plumbing_purge'),shellCleaner:logged('shell_clean')
+  }};
+}
+
+function setupRefillRecognition(form,select){
+  const panel=$('drainWork'),manual=new Set();
+  const fields=['fillFilterSet','purgeProduct','shellCleaner'];
+  for(const id of fields)$(id).addEventListener('change',()=>manual.add(id));
+  form.addEventListener('reset',()=>{manual.clear();panel.hidden=true;panel.replaceChildren();});
+  function refresh(){
+    if(select.value!=='water_change_full')return;
+    const {items,answers}=refillServiceReview(activeEvents(),entryTime(timestamp(form)));
+    let changed=false;
+    for(const id of fields){
+      if(manual.has(id))continue;
+      const field=$(id),answer=answers[id]||'';
+      const value=[...field.options].some(o=>o.value===answer)?answer:'';
+      if(field.value!==value){field.value=value;changed=true;}
+    }
+    if(changed){
+      cleanerUI();
+      $('fillPrepError').hidden=true;
+      // A time change or sync can invalidate answers after leaving step one.
+      if($('fillPreparation').parentElement.hidden)$('fillWizard').reviewPreparation();
+    }
+    panel.hidden=!items.length;
+    const lines=items.map((e,i)=>{
+      const what=e.activity==='custom'?label(e):[e.activity.replaceAll('_',' '),e.filter_set&&filterDisplayName(e.filter_set),e.component].filter(Boolean).join(' · ');
+      const stamp=i&&modelTime(items[i-1])===modelTime(e)?'':'<small>'+esc(historyDay(e)+' · '+historyClock(e))+'</small>';
+      return '<li>'+stamp+esc(what.charAt(0).toUpperCase()+what.slice(1))+'</li>';
+    });
+    panel.innerHTML=items.length?'<strong>Already logged while drained</strong><ul>'+lines.join('')+'</ul><div class="help">Review the choices below. “Already logged” won’t add another entry.</div>':'';
+  }
+  select.addEventListener('change',refresh);
+  for(const field of form.querySelectorAll('.date,.time'))field.addEventListener('change',refresh);
+  return refresh;
+}
+
 function validateFillPreparation(){
   const missing=['fillFilterSet','purgeProduct','shellCleaner'].find(id=>!$(id).value);
   const other=$('purgeProduct').value==='other'&&!$('otherPurgeProduct').value.trim()?'otherPurgeProduct':
@@ -182,30 +236,42 @@ function setupServiceDashboard(){
   $('spaContext').before(status);
   const needsWater=a=>a.startsWith('exposure_')||['water_top_off','water_change_partial'].includes(a);
   const select=$('maintenanceActivity');
+  const dryTabs=new Set(['maintenance','history','trends','settings']);
   const unavailable=[...select.options].filter(o=>needsWater(o.value)||o.value==='spa_drained');
   function updateDrain(){
     const drain=drainedAt(activeEvents());
     const entering=!!drain&&!document.body.classList.contains('spa-drained');
     status.hidden=!drain;
     document.body.classList.toggle('spa-drained',!!drain);
-    for(const b of document.querySelectorAll('.tabs button'))if(b.dataset.tab!=='maintenance')b.disabled=!!drain;
-    gear.disabled=!!drain;
+    for(const b of document.querySelectorAll('.tabs button'))if(!dryTabs.has(b.dataset.tab))b.disabled=!!drain;
+    if(entering||!drain&&!$('archiveFill').hidden){
+      uiChartsDirty=true;
+      $('trendDetail').textContent='';
+      chartPins.clear();
+      if(chartViewer.open)chartViewer.close();
+    }
+    $('archiveFill').hidden=!drain;
+    $('archiveDates').hidden=!drain;
+    $('trendWindow').hidden=!!drain;
+    if(!drain&&$('archiveFill').options.length){$('archiveFill').replaceChildren();delete $('archiveFill').dataset.options;}
+    $('tab-trends').querySelector('h2').textContent=drain?'Past fills':'Water trends';
     for(const o of unavailable){
       o.hidden=!!drain;
       o.disabled=!!drain||!!$('serviceExtras').children.length;
     }
     if(!drain)return;
-    status.innerHTML='<strong>Drained · Out of service</strong><p class="help">Since '+esc(historyDay(drain)+' · '+historyClock(drain))+'. Log service below or start a new fill when refilled.</p>';
+    status.innerHTML='<strong>Drained · Out of service</strong><p class="help">Since '+esc(historyDay(drain)+' · '+historyClock(drain))+'</p>';
     if(select.selectedOptions[0]?.disabled){
       const state=appWorkflowState,clean=state.signature(form)===state.baselines.get(form);
       select.value='inspection';maintenanceUI();
       if(clean)state.baselines.set(form,state.signature(form));
     }
-    for(const d of document.querySelectorAll('dialog[open]'))d.close();
-    if(service.hidden)setTab('maintenance');
+    if(entering)for(const d of document.querySelectorAll('dialog[open]'))d.close();
+    if(entering||!$('tab-chemistry').hidden||!$('tab-soak').hidden)setTab('maintenance');
     if(entering&&!service.hidden)window.requestAnimationFrame?.(()=>window.scrollTo(0,0));
   }
   setupServiceItems(form,select);
+  const refreshPreparation=setupRefillRecognition(form,select);
   form.addEventListener('submit',e=>{
     const activity=$('maintenanceActivity').value;
     if((!status.hidden&&select.selectedOptions[0]?.disabled)||(needsWater(activity)&&drainedAt(activeEvents(),entryTime(timestamp(form))))){
@@ -213,10 +279,10 @@ function setupServiceDashboard(){
     }
   },true);
   const previousRender=render;
-  render=function(...args){const result=previousRender(...args);updateDrain();if(!service.hidden)refreshBoard();return result;};
+  render=function(...args){const result=previousRender(...args);updateDrain();refreshPreparation();if(!service.hidden)refreshBoard();return result;};
   const previousTab=setTab;
   setTab=function(tab,...args){
-    if(!status.hidden)tab='maintenance';
+    if(!status.hidden&&!dryTabs.has(tab))tab='maintenance';
     const result=previousTab(tab,...args);
     gear.setAttribute('aria-pressed',String(tab==='settings'));
     if(tab==='maintenance')refreshBoard();
@@ -226,14 +292,22 @@ function setupServiceDashboard(){
   const style=document.createElement('style');
   style.textContent=`
   #fillPreparation{display:block}
+  #drainWork{padding:12px;border-radius:12px;background:#132d36;color:#a5f2dc;font-size:14px;overflow-wrap:anywhere}
+  #drainWork ul{list-style:none;padding:0;margin:8px 0;color:#e0edf1}
+  #drainWork li{margin:6px 0}
+  #drainWork small{display:block;color:#abc2cd;margin:10px 0 4px}
   #fillPrepError{color:#ffd490}
   .service-item{padding:12px 0 0;margin:14px 0;border-top:1px solid #385362}
   .service-item button{width:auto;font-size:13px}
   #addServiceItem{margin:12px 0}
   #serviceExtras [hidden],#serviceProduct [hidden]{display:none!important}
   .spa-drained #spaContext,.spa-drained #tabletTracking{display:none!important}
-  body.app-ui.spa-drained .tabs,body.spa-drained #openSettings,body.spa-drained #runningJets{display:none!important}
-  body.app-ui.spa-drained{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  body.app-ui.spa-drained .tabs{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  body.app-ui.spa-drained .tabs button:disabled,body.spa-drained #runningJets,
+  body.spa-drained #trendWindow,body.spa-drained #waterInsights,body.spa-drained .trend-guide,
+  body.spa-drained #tab-chemistry,body.spa-drained #tab-soak{display:none!important}
+  #archiveFill{width:auto;max-width:62%;margin:0;font-size:14px}
+  #archiveDates{margin:5px 0 12px}
   #drainStatus{padding:12px 14px;border:1px solid #446671;background:#132a36;border-radius:14px;margin:10px 0;color:#a5f2dc}
   #drainStatus p{margin:5px 0 0}
   #openSettings{width:42px;min-width:42px;min-height:44px;padding:0;margin:0;background:transparent;color:#aadae1;font:24px system-ui;border:none}

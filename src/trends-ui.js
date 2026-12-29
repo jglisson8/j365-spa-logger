@@ -1,12 +1,64 @@
+// Historical ranges stop at the first drain or replacement, never at today's date.
+function drainArchives(events,now=Date.now()){
+ const rows=events.filter(e=>chartTime(e)<=now).sort(timelineOrder),ranges=[];
+ let current=null,empty=false;
+ function close(end){
+   if(current&&end>current.start)ranges.push({...current,end});
+   current=null;
+ }
+ for(const e of rows){
+   const t=chartTime(e);
+   if(GuestModelContext.isDrain(e)){close(t);empty=true;}
+   else if(e.type==='water_change'&&e.full){
+     close(t);empty=false;current={id:e.id,fill:e.new_fill_cycle_id,start:t};
+   }else if(!empty&&!current&&e.type==='chemistry'){
+     current={id:e.id,fill:e.fill_cycle_id,start:t,legacy:true};
+   }
+ }
+ return ranges.reverse();
+}
+function archiveView(events){
+ if(typeof window==='undefined'||guestPage()||!drainedAt(events))return null;
+ const selector=$('archiveFill');
+ if(!selector)return null;
+ const ranges=drainArchives(events),date=t=>SpaTime.format(t,{month:'short',day:'numeric',year:'numeric'});
+ const chosen=ranges.find(r=>r.id===selector.value)??ranges[0];
+ const labels=ranges.map(r=>[r.id,(r.legacy?'Earlier · ':'')+date(r.start)]);
+ const signature=JSON.stringify(labels);
+ if(selector.dataset.options!==signature){
+   selector.replaceChildren(...labels.map(([id,name])=>new Option(name,id)));
+   selector.dataset.options=signature;
+ }
+ if(!chosen){$('archiveDates').textContent='';return {empty:true};}
+ selector.value=chosen.id;
+ $('archiveDates').textContent=date(chosen.start)+' – '+date(chosen.end)+' · History only';
+ return chosen;
+}
+function archiveRange(view,range){
+ if(!range)return {start:view.start,end:view.end};
+ const duration=Math.min(view.end-view.start,Math.max(60000,range.end-range.start));
+ const start=Math.max(view.start,Math.min(range.start,view.end-duration));
+ return {start,end:start+duration};
+}
+function archiveEvents(events,view){
+ return events.filter(e=>{
+   const t=chartTime(e);
+   if(isCondition(e))return t<view.end;
+   if(t<view.start||!(t<view.end))return false;
+   return !view.fill||!e.fill_cycle_id||e.type==='water_change'&&e.full||e.fill_cycle_id===view.fill;
+ });
+}
+
 // Both sizes use the original plot, its time domain and its inspection metadata.
 function decorateTrendPlot(card,svg,meta,expanded){
   if(svg.hasAttribute('data-trend-view'))return;
   svg.dataset.trendView=expanded?'detail':'overview';
   const {geometry:g,scale,key,start,end,projection:p}=meta;
+  if(meta.archived)for(const node of card.querySelectorAll('.chart-targets,.chart-model-details'))node.remove();
   const b=chartBounds(key),y=v=>chartUiValueY(key,v,scale,g);
   const ink=svg.querySelector('g[clip-path]'),now=Date.now();
   ink.insertAdjacentHTML('afterbegin','<rect data-target-band="" x="50" width="470" y="'+y(b.upper)+'" height="'+Math.max(0,y(b.lower)-y(b.upper))+'" fill="#75e5bf" opacity=".09" pointer-events="none"/>');
-  if(start<=now&&now<=end&&end>start){
+  if(!meta.archived&&start<=now&&now<=end&&end>start){
     const x=50+470*(now-start)/(end-start);
     svg.insertAdjacentHTML('beforeend','<line data-now-line="" x1="'+x+'" x2="'+x+'" y1="'+g.top+'" y2="'+g.bottom+'" stroke="#e0f8ff" stroke-width="1.4" stroke-dasharray="4 3" pointer-events="none" vector-effect="non-scaling-stroke"/>');
     svg.insertAdjacentHTML('beforeend','<text data-now-label="" x="'+x+'" y="'+(expanded?g.top+g.font:g.top-5*g.scale)+'" text-anchor="middle" fill="#eefaff" font-size="'+g.font+'" stroke="#101c23" stroke-width="4" paint-order="stroke" pointer-events="none">Now</text>');
@@ -81,7 +133,11 @@ function setupTrendScreen(){
   const row=document.createElement('div');row.className='trend-tools';
   windowSelect.setAttribute('aria-label','History window');
   tab.prepend(row);row.append(tab.querySelector('h2'),windowSelect);
-  const guide=tab.querySelector('p.help');
+  const archive=document.createElement('select');archive.id='archiveFill';archive.hidden=true;
+  archive.setAttribute('aria-label','Historical fill');row.append(archive);
+  const dates=document.createElement('p');dates.id='archiveDates';dates.className='help';dates.hidden=true;row.after(dates);
+  archive.onchange=()=>{chartPins.clear();$('trendDetail').textContent='';renderCharts(activeEvents());};
+  const guide=tab.querySelector('p.help:not(#archiveDates)');
   if(guide&&guide.textContent.startsWith('Samples,'))guide.remove();
   setupWaterInsights(charts);
   charts.insertAdjacentHTML('beforebegin','<div class="trend-guide"><span>History</span><span>Forecast ≈</span><span>Now</span><span>Target</span></div>');

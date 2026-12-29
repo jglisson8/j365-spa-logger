@@ -12,6 +12,56 @@ function open(){
  return {dom,w,$,run,change,submit};
 }
 async function main(){
+ const check=open();
+ try{
+  const {$,change,run,w}=check;
+  const task=(id,time,extra)=>({id,type:'maintenance',activity:'custom',timestamp:'2026-11-09T'+time,...extra});
+  w.work=[
+   task('prior','08:00',{custom_activity:'Shell cleaning'}),
+   task('drain','09:00',{custom_activity:'Spa drained',spa_drained:true}),
+   task('purge','09:15',{custom_activity:'Plumbing purge',product:'Ahh-Some'}),
+   task('swap','10:00',{activity:'filter_swap',filter_set:'B'}),
+   task('clean','10:15',{activity:'filter_clean',filter_set:'A'}),
+   task('shell','11:00',{custom_activity:'Shell cleaning',product:'water only'}),
+   task('later','12:00',{activity:'filter_replace',filter_set:'A'})
+  ];
+  run('write(work);render()');
+  const clock=$('maintenanceForm').querySelector('.time');
+  clock.value='11:00';$('maintenanceActivity').value='water_change_full';change($('maintenanceActivity'));
+  assert.equal($('purgeProduct').value,'logged');
+  assert.equal($('shellCleaner').value,'logged');
+  assert.equal($('fillFilterSet').value,'B');
+  assert.match($('drainWork').textContent,/Ahh-Some/);
+  assert.match($('drainWork').textContent,/PoolPure Filter/);
+  const next=$('fillWizard').querySelector('.wizard-actions button:last-child');
+  next.click();next.click();
+  assert.equal($('saveMaintenance').hidden,false);
+  clock.value='10:30';change(clock);
+  assert.equal($('saveMaintenance').hidden,true,'review missing information after changing the refill time');
+  assert.equal($('shellCleaner').value,'','exclude earlier cycles and service after refill time');
+  $('fillFilterSet').value='A';change($('fillFilterSet'));
+  clock.value='11:30';change(clock);
+  assert.equal($('shellCleaner').value,'logged');assert.equal($('fillFilterSet').value,'A');
+  run('write([...work,{...work[2],id:"corrected",supersedes_event_id:"purge",custom_activity:"Other"}]);render()');
+  assert.equal($('purgeProduct').value,'','corrected records replace previous evidence');
+  assert.equal($('fillFilterSet').value,'A');
+  run('write([...work,{id:"refilled",type:"water_change",full:true,new_fill_cycle_id:"next",timestamp:"2026-11-09T11:20"}]);render()');
+  assert.equal($('drainWork').hidden,true);
+  assert.equal($('shellCleaner').value,'');
+  run(`write([...read(),
+    {id:'older',type:'water_change',full:true,new_fill_cycle_id:'old',timestamp:'2026-10-01T15:00'},
+    {id:'old-test',type:'chemistry',fill_cycle_id:'old',timestamp:'2026-10-02T15:00',ph:7.4},
+    {id:'old-drain',type:'maintenance',activity:'custom',spa_drained:true,timestamp:'2026-10-03T15:00'},
+    {id:'new-test',type:'chemistry',fill_cycle_id:'next',timestamp:'2026-11-09T11:21',ph:7.6},
+    {id:'last-drain',type:'maintenance',activity:'custom',spa_drained:true,timestamp:'2026-11-09T11:30'}
+  ]);render();setTab("trends")`);
+  assert.equal($('archiveFill').options.length,2); // the unmatched drain has no water history
+  assert.equal(run('chartInspection.get("trendCharts-ph").plotted[0].v'),7.6);
+  $('archiveFill').value='older';change($('archiveFill'));
+  assert.equal(run('chartInspection.get("trendCharts-ph").plotted[0].v'),7.4);
+  assert.equal(run('chartInspection.get("trendCharts-ph").end'),run('entryTime("2026-10-03T15:00")'));
+  assert.equal($('trendCharts').querySelector('[data-forecast-retest]'),null);
+ }finally{check.dom.window.close();}
  let app=open();
  try{
   let {$,run,change,submit}=app;

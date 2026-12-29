@@ -95,12 +95,18 @@ function withOperatingConditions(events){
  });
 }
 function conditionTransition(events,a,b){
+ if(crossesDryPeriod(events,a,b))return true;
  const changes=conditionTimeline(events);
  if(!changes.length)return false;
  const start=modelTime(a),end=modelTime(b),first=conditionView(changes,a),last=conditionView(changes,b);
  if(first.conflicts.length||last.conflicts.length)return true;
  // Include reversals inside the interval, even with identical endpoints.
  return changes.some(e=>modelTime(e)>start&&modelTime(e)<=end&&first.inherited[e.operating_condition.key]!==e.operating_condition.value);
+}
+function crossesDryPeriod(events,a,b){
+ if(!events.some(GuestModelContext.isDrain))return false;
+ const start=chartTime(a),end=chartTime(b);
+ return !!drainedAt(events,start)||events.some(e=>GuestModelContext.isDrain(e)&&chartTime(e)>start&&chartTime(e)<=end);
 }
 function operatingEnvironment(events,ts,temperature){
  const changes=conditionTimeline(events),instant=typeof ts==='object'?modelTime(ts):SpaTime.parse(ts);

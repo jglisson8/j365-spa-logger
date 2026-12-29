@@ -119,6 +119,7 @@ function acidDoseCalibration(events,at=localNow(),profile=null){
  const acid=/^(leisure time spa down|spa down|dry acid|sodium bisulfate)$/i;
  for(const dose of available.filter(e=>e.type==='chemical_addition'&&!e.historical&&modelTime(e)!=null&&acid.test(chemicalName(e))&&productCalibrationKey(e)===key)){
   const cohort=effectiveModelFill(dose,events),when=modelTime(dose),before=tests.filter(e=>modelTime(e)<when&&effectiveModelFill(e,events)===cohort).at(-1);
+  if(drainedAt(events,when))continue;
   const earliest=when+Math.max(15,dose.circulation_minutes??0)*60000;
   // A strip-edge/bounded observation is not a numeric endpoint and should
   // not prevent a later numeric retest from being evaluated for confounders.

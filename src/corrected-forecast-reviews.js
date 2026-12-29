@@ -179,6 +179,7 @@ function collectForecastReviews(events,key){
   const rows=[];
   for(const e of active.filter(e=>e.type==='chemistry'&&e.forecast_review).sort(timelineOrder)){
    const saved=e.forecast_review,p=saved.parameters?.[key],at=modelTime(e);
+   if(drainedAt(active,chartTime(e)))continue;
    const moved=typeof saved.scored_at==='string'&&(saved.scored_at!==e.timestamp||Object.values(saved.parameters??{}).some(v=>Number.isFinite(v?.prediction_basis?.as_of)&&v.prediction_basis.as_of!==at));
    if(!moved&&!p&&!saved.observation_digest&&!active.some(isCondition))continue;
    const prefix=active.filter(x=>timelineOrder(x,e)<0);
