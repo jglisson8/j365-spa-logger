@@ -1,4 +1,4 @@
-// J-365 Spa Sync Worker v4.5 — shared guest forecast context; owner OAuth retained.
+// J-365 Spa Sync Worker v4.6 — honor filled service closures for guests.
 // Backward-compatible Cloudflare Worker for private GitHub-backed spa data.
 //
 // Required Cloudflare bindings:
@@ -506,6 +506,21 @@ async function servePwaAsset(request) {
 const GuestModelContext=(()=>{
  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
  const isDrain=e=>e.type==='maintenance'&&e.activity==='custom'&&e.spa_drained===true;
+ const isService=e=>e.type==='maintenance'&&e.activity==='custom'&&['offline','online'].includes(e.spa_service);
+ // Closing a filled tub isn't a chemistry boundary. Only a later return,
+ // drain or new full fill ends it. A tied closure wins over a return.
+ function filledOutAt(events,at,time){
+  let closed=null,start,end,reset;
+  for(const e of events){
+   const boundary=isDrain(e)||(e.type==='water_change'&&e.full);
+   if(!boundary&&!isService(e))continue;
+   const t=time(e);if(t==null||!(t<=at))continue;
+   if(boundary){if(reset==null||t>reset)reset=t;}
+   else if(e.spa_service==='online'){if(end==null||t>end)end=t;}
+   else if(start==null||t>start){closed=e;start=t;}
+  }
+  return closed&&(reset==null||start>reset)&&(end==null||start>=end)?closed:null;
+ }
  // Compare effective records, not insertion order. A simultaneous full fill wins.
  function drainedAt(events,at,time){
   let drain=null,start,end;
@@ -557,6 +572,7 @@ const GuestModelContext=(()=>{
   // activity is a model input, not free-form notes or repair/audit history.
   if(e.type==='maintenance'&&e.custom_activity==='Standalone jets')v.custom_activity='Standalone jets';
   if(isDrain(e))v.spa_drained=true;
+  if(isService(e))v.spa_service=e.spa_service;
   if(object(e.historical))v.historical=pick(e.historical,['status','import_id','exclude_from_training']);return v;
  }
  function config(c){
@@ -566,7 +582,7 @@ const GuestModelContext=(()=>{
   if(object(c?.source_water))v.source_water=pick(c.source_water,['schema_version','mode']);
   if(object(c?.refill_settings))v.refill_settings=pick(c.refill_settings,['cya','borates','post_acid_low','post_acid_high','seats','standalone_seats','acid_max_minutes']);return v;
  }
- return Object.freeze({event,profile,config,isDrain,drainedAt});
+ return Object.freeze({event,profile,config,isDrain,drainedAt,isService,filledOutAt});
 })();
 
 // Guest authorization is additive. Existing owner APIs keep requireSession().
@@ -743,9 +759,12 @@ function guestConstruct(input,identity,events,config){
   if(!/^[a-zA-Z0-9][-a-zA-Z0-9_]{15,99}$/.test(input.id))guestFail('Invalid submission ID');
   const instant=guestEpoch(input.timestamp_instant),now=Date.now(),g=identity.grant;
   if(!Number.isFinite(instant)||instant>now+60000||instant<now-48*3600000||instant<guestEpoch(g.starts_at)||instant>=guestEpoch(g.ends_at))guestFail('Record an activity within your access window and the last 48 hours');
-  const local=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(instant).replace(' ','T');
+  const mountain=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const local=mountain.format(instant).replace(' ','T');
   if(input.timestamp!==local)guestFail('Event time must match the Mountain-time instant');
   if(input.type!=='remove'&&GuestModelContext.drainedAt(events,local,e=>e.timestamp?.slice(0,16)))guestFail('Spa drained at this time. Wait for a full refill.',403);
+  const serviceTime=e=>e.timestamp?.slice(0,16);
+  if(input.type!=='remove'&&[local,mountain.format(now).replace(' ','T')].some(at=>GuestModelContext.filledOutAt(events,at,serviceTime)))guestFail('Spa out of service. Guest logging is unavailable.',403);
   const fill=events.filter(e=>e.type==='water_change'&&e.full&&String(e.timestamp)<=local).sort((a,b)=>String(b.timestamp).localeCompare(String(a.timestamp)))[0];
   const event={id:input.id,schema_version:2,app_version:'guest-2',type:input.type,timestamp:local,timestamp_instant:input.timestamp_instant,time_zone:'America/Denver',created_at:new Date().toISOString(),fill_cycle_id:fill?.new_fill_cycle_id??config.current_fill_cycle_id??null,guest_actor:{user_id:identity.user_id,...(g.auth_type==='invite'?{label:g.label,auth_type:'invite'}:{login:identity.user}),grant_id:g.id},guest_submission:guestStable(input)};
   if(input.supersedes_event_id){const prior=events.find(e=>e.id===input.supersedes_event_id);if(!prior||prior.guest_actor?.user_id!==identity.user_id||prior.guest_actor?.grant_id!==g.id||(input.type!=='remove'&&prior.type!==input.type)||prior.timestamp.slice(0,7)!==local.slice(0,7))guestFail('Only your own active entries from this access window can be corrected (within the same month)',403);event.supersedes_event_id=prior.id;event.correction_reason='Guest correction';if(input.type==='remove'){guestKeys(input,['id','type','timestamp','timestamp_instant','supersedes_event_id']);return {...event,type:'note',record_removal:true,removed_record:prior,notes:'Guest removed own accidental entry'};}}
@@ -844,7 +863,7 @@ export default {
         });
       }
       if (req.method === 'GET' && path === '/health') {
-        return json({ service: 'J-365 Spa Sync', status: 'running', version: '4.5', app_version: 'live-from-github-pages', storage_schema: 2 });
+        return json({ service: 'J-365 Spa Sync', status: 'running', version: '4.6', app_version: 'live-from-github-pages', storage_schema: 2 });
       }
       // Fixed public forecast only: no session, GitHub data, coordinates or URLs
       // supplied by callers. Weather works independently of repository sync.

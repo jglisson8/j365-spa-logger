@@ -8,8 +8,8 @@ source=replaceOne(source,"if (me.login !== OWNER) return json({ error: 'GitHub a
 source=replaceOne(source,'user: me.login,','user: me.login,\n          ...(guest?{role:\'guest\',user_id:me.id,grant_id:guest.id}:{}),');
 source=replaceOne(source,"const headers = new Headers({ Location: '/', 'Cache-Control': 'no-store' });","const headers = new Headers({ Location: guest?'/guest':'/', 'Cache-Control': 'no-store' });");
 source=replaceOne(source,"if (req.method === 'GET' && path === '/api/me') {","if (req.method === 'GET' && path === '/api/me') {\n        let cookie;try{cookie=await unseal(getCookie(req,'__Host-j365'),env);}catch{}\n        if(cookie?.role==='guest'){const g=await guestIdentity(req,env);return json({user:g.user,user_id:g.user_id,role:'guest',csrf:g.csrf,expires_at:g.grant.ends_at,api_version:3});}");
-source=replaceOne(replaceOne(source,"version: '3.8'","version: '4.5'"),'Worker v3.8 — installable public PWA assets; private APIs unchanged.','Worker v4.5 — shared guest forecast context; owner OAuth retained.');
+source=replaceOne(replaceOne(source,"version: '3.8'","version: '4.6'"),'Worker v3.8 — installable public PWA assets; private APIs unchanged.','Worker v4.6 — honor filled service closures for guests.');
 source+='\nexport {guestPolicy,guestConstruct,guestPublicEvent,guestStrip,guestRoutes,guestIdentity,guestLogin,guestPkcs8,guestInviteDigest,seal};\n';
 const target=path.join(root,'worker/j365-worker-v4.mjs');
 if(process.argv.includes('--check')){if(!fs.existsSync(target)||fs.readFileSync(target,'utf8')!==source)throw Error('Run node scripts/build-guest-worker.cjs');}else fs.writeFileSync(target,source);
-console.log('Worker 4.5 generated; shared guest forecast context.');
+console.log('Worker 4.6 generated; shared guest forecast and service context.');

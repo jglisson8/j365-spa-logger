@@ -12,6 +12,42 @@ function open(){
  return {dom,w,$,run,change,submit};
 }
 async function main(){
+ const outage=open();
+ try{
+  const {$,change,run,submit,w}=outage;
+  const service=(action,time)=>{
+   const form=$('maintenanceForm');
+   form.querySelector('.time').value=time;
+   $('maintenanceActivity').value=action;change($('maintenanceActivity'));
+   assert.equal($('maintenanceActivity').value,action);
+   submit(form);
+  };
+  run(`write([{id:'fill-1',type:'water_change',full:true,new_fill_cycle_id:'same',timestamp:'2026-11-08T09:00'},
+    {id:'sample-1',type:'chemistry',fc_ppm:5,ph:7.5,fill_cycle_id:'same',timestamp:'2026-11-09T10:00'}]);render();setTab('maintenance')`);
+  const original=run('JSON.stringify(read())');
+  service('spa_offline','11:00');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match($('drainStatus').textContent,/Filled · Out of service/);
+  assert.equal(run('drainedAt(activeEvents())'),null);
+  assert.equal(run('activeEvents().filter(e=>e.spa_service==="offline").length'),1);
+  assert.equal(run('JSON.stringify(read().filter(e=>!e.spa_service))'),original);
+  assert.equal(w.document.querySelector('[data-tab="soak"]').disabled,true);
+  for(const tab of ['chemistry','trends','history','maintenance']){
+   run('setTab("'+tab+'")');assert.equal($('tab-'+tab).hidden,false);
+  }
+  assert.equal($('soakPlanner'),null);
+  assert.doesNotMatch($('nextActions').textContent,/enjoy the tub/i);
+  assert.equal(run('activeEvents().filter(e=>e.type==="water_change").length'),1);
+  assert.equal(run('filledOutAt(activeEvents(),SpaTime.parse("2026-11-09T10:59"))'),null);
+  assert.equal(run('filledOutAt([...activeEvents(),{type:"water_change",full:true,timestamp:"2026-11-09T11:30"}])'),null);
+  assert.equal(run('filledOutAt([...activeEvents(),{type:"maintenance",activity:"custom",spa_drained:true,timestamp:"2026-11-09T11:30"}])'),null);
+  service('spa_online','12:00');
+  assert.equal($('drainStatus').hidden,true);
+  assert.equal(w.document.querySelector('[data-tab="soak"]').disabled,false);
+  assert.equal(run('filledOutAt(activeEvents(),SpaTime.parse("2026-11-09T11:30")).spa_service'),'offline');
+  assert.equal(run('activeEvents().find(e=>e.spa_service==="online").fill_cycle_id'),'same');
+  assert.equal(run('JSON.stringify(read().filter(e=>!e.spa_service))'),original);
+ }finally{outage.dom.window.close();}
  const check=open();
  try{
   const {$,change,run,w}=check;

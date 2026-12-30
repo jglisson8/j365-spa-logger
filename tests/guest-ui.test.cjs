@@ -46,6 +46,13 @@ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),tick=()=
  // separate Save are required. The resulting dose still uses canonical sync.
  events=events.filter(e=>!['chemical_addition','soak','chemistry'].includes(e.type));const freshAt=w.eval('SpaTime.input(Date.now()-60000)'),freshEvent=guestConstruct({id:'fresh-strip-123456789',type:'chemistry',timestamp:freshAt,timestamp_instant:w.eval('SpaTime.metadata('+JSON.stringify(freshAt)+').timestamp_instant'),readings:{fc_ppm:'1'}},identity,events,config);events.push(freshEvent);$('guestAmount').value='';$('guestUnit').value='cup';await w.eval('connectGuest()');assert.equal($('guestBleachShortcut').hidden,true);$('guestBleachShortcut').click();assert.equal($('guestProduct').value,'legacy-bleach');assert.equal($('guestKind').value,'chemical_addition');assert.match($('guestDoseAdvice').textContent,/FC 2 ppm \(strip upper bound\)/);const postsBeforeSuggestion=posts.length;$('guestUseSuggested').click();assert.equal(posts.length,postsBeforeSuggestion);assert.equal($('guestUnit').value,'cup');assert.ok(Number($('guestAmount').value)>0);submit();await tick();assert.equal(posts.length,postsBeforeSuggestion,'Unconfirmed suggestion must not save');$('guestConfirmAdded').checked=true;submit();await tick();await tick();assert.equal(posts.length,postsBeforeSuggestion+1);assert.equal(events.at(-1).type,'chemical_addition');assert.equal(events.at(-1).unit,'cup');assert.equal($('guestUseSuggested'),null,'Saved dose invalidates the old test for another suggestion');
  $('guestProduct').value='legacy-acid';$('guestProduct').dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal($('guestUseSuggested'),null);$('guestAmount').value='.1';$('guestUnit').value='tsp';$('guestUnit').dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal($('guestAmount').value,'.1','Unit changes never overwrite an actual typed amount');
+ events.push({id:'test-closed',type:'maintenance',activity:'custom',spa_service:'offline',timestamp:new Date(now-30000).toISOString()});
+ await w.eval('connectGuest()');
+ assert.match($('guestStatus').textContent,/out of service/i);
+ assert.doesNotMatch($('guestStatus').textContent,/drained/i);
+ assert.equal($('guestForm').hidden,true);
+ events.pop();await w.eval('connectGuest()');
+ assert.equal($('guestForm').hidden,false);
  events.push({id:'test-drain',type:'maintenance',activity:'custom',spa_drained:true,timestamp:new Date(now-30000).toISOString()});
  await w.eval('connectGuest()');
  assert.match($('guestStatus').textContent,/drained/i);

@@ -143,7 +143,7 @@ function setupAppWorkflow(){
       if(Number.isFinite(converted)&&converted>0){$('calculatedActualAmount').value=Number(converted.toFixed(4));$('calculatedActualUnit').value=u;}
     }
   };
-  const safeActivity=a=>!['water_change_full','spa_drained','shell_clean','plumbing_purge'].includes(a)&&[...$('maintenanceActivity').options].some(o=>o.value===a&&!o.disabled);
+  const safeActivity=a=>!['water_change_full','spa_drained','spa_online','spa_offline','shell_clean','plumbing_purge'].includes(a)&&[...$('maintenanceActivity').options].some(o=>o.value===a&&!o.disabled);
   if(safeActivity(prefs.service)){$('maintenanceActivity').value=prefs.service;maintenanceUI();}
   const originalOpen=openExpandedChart;openExpandedChart=function(key,outlook=null){originalOpen(key,outlook);if(outlook||archiveView(activeEvents()))return;const preset=prefs.chartPresets?.[key],view=prefs.chartViews?.[key];if(['24h','7d','14d','Fill'].includes(preset))document.querySelector('[data-chart-preset="'+preset+'"]')?.click();else if(view&&Number.isFinite(view.start)&&Number.isFinite(view.end)&&view.end>view.start&&view.end-view.start<=366*86400000){$('chartStart').value=chartInputTime(view.start);$('chartEnd').value=chartInputTime(view.end);updateExpandedChart();}};
   document.querySelector('.chart-quick-controls').addEventListener('click',e=>{const preset=e.target.closest('[data-chart-preset]');if(!archiveView(activeEvents())&&!outlookView&&preset&&expandedChartKey){prefs.chartPresets={...prefs.chartPresets,[expandedChartKey]:preset.dataset.chartPreset};persist();}});

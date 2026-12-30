@@ -53,7 +53,7 @@ async function connectGuest(){
   $('identity').textContent='Guest · '+data.user;$('syncState').textContent='Connected';$('syncState').className=GUEST_PRACTICE?'warn':'ok';
   if(GUEST_PRACTICE){$('identity').textContent='Guest practice · '+(data.snapshot?'actual water snapshot':'synthetic data');$('syncState').textContent='Not synced';refreshGuestPracticeBanner();}
   $('guestInstructions').textContent=data.instructions||'Record strip tests, soaks and completed doses. Forecasts are approximate, not acid-dose instructions.';
-  const dry=!!drainedAt(data.events);
+  const drained=!!drainedAt(data.events),dry=drained||!!filledOutAt(data.events);
   document.body.classList.toggle('spa-drained',dry);
   for(const tab of document.querySelectorAll('.tabs [data-tab]'))if(tab.dataset.tab!=='chemistry')tab.disabled=dry;
   $('guestRecent').hidden=dry;
@@ -63,7 +63,7 @@ async function connectGuest(){
    $('guestAfterDose').hidden=true;
    setTab('chemistry');$('guestForm').hidden=true;
    $('guestBleachShortcut').hidden=true;
-   guestStatus('Spa drained · Out of service until refilled.');return;
+   guestStatus(drained?'Spa drained · Out of service until refilled.':'Spa out of service · Guest access paused until the owner reopens it.');return;
   }
   $('guestGuideOwner').textContent=data.instructions||'';$('guestGuideOwner').hidden=!data.instructions?.trim();$('guestGuideOwnerHeading').hidden=$('guestGuideOwner').hidden;
   $('guestGoalSummary').textContent='Dosing goals: pH '+(data.config.targets?.guest_ph_target??7.4)+' · FC '+(data.config.targets?.guest_fc_target_ppm??data.config.targets?.fc_target_ppm??7.5)+' ppm. Dose limits still apply.';

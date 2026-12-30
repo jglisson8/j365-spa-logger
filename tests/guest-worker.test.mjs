@@ -15,6 +15,11 @@ const sample=guestConstruct({...base,type:'chemistry',readings:{fc_ppm:'3',ph:'7
 const drained={...base,type:'maintenance',activity:'custom',custom_activity:'Spa drained',spa_drained:true,notes:'PRIVATE'};
 assert.equal(guestPublicEvent(drained).spa_drained,true);
 assert.equal(guestPublicEvent(drained).notes,undefined);
+const closed={...base,type:'maintenance',activity:'custom',spa_service:'offline',notes:'PRIVATE'};
+assert.equal(guestPublicEvent(closed).spa_service,'offline');
+assert.equal(guestPublicEvent(closed).notes,undefined);
+assert.throws(()=>guestConstruct({...base,type:'chemistry',readings:{ph:'7.6'}},identity,[closed],config),/out of service/i);
+assert.throws(()=>guestConstruct({...base,type:'soak',bathers:1,duration_minutes:15,showered:true,jet_air_use:'air_on'},identity,[closed],config),/out of service/i);
 assert.throws(()=>guestConstruct({...base,type:'chemistry',readings:{ph:'7.6'}},identity,[drained],config),/drained/);
 assert.equal(sample.measurement_method,'test_strip');assert.equal(sample.fc_ppm,3);assert.equal(sample.guest_actor.user_id,17);assert.equal(sample.fill_cycle_id,'fill1');assert.equal(guestStrip('ph','8.4').censored,true);
 for(const changes of [{fc_ppm:99},{historical:{status:'assumed_added'}},{product_profile:profile},{guest_actor:{user_id:1}},{type:'maintenance'},{timestamp:'2026-01-01T12:00'},{readings:{ph:'7.3'}}])assert.throws(()=>guestConstruct({...base,type:'chemistry',readings:{ph:'7.6'},...changes},identity,[],config));

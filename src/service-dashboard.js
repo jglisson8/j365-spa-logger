@@ -114,7 +114,7 @@ function serviceBatch(ts,first,notes,cost){
 
 function setupServiceItems(form,select){
   const extras=$('serviceExtras'),add=$('addServiceItem');
-  const separate=a=>a==='spa_drained'||a.startsWith('water_')||a.startsWith('exposure_');
+  const separate=a=>a.startsWith('spa_')||a.startsWith('water_')||a.startsWith('exposure_');
   const special=[...select.options].filter(o=>separate(o.value));
   function product(box,a){
     if(box.dataset.activity===a)return;
@@ -134,6 +134,12 @@ function setupServiceItems(form,select){
     if(summary)summary.textContent=count?'Cost and notes · first item only':'More details — cost and notes';
     for(const o of special)o.disabled=!!count||o.hidden;
     add.hidden=separate(select.value);
+    const close=select.value==='spa_offline',resume=select.value==='spa_online';
+    $('serviceHelp').hidden=!close&&!resume;
+    if(close||resume){
+      $('saveMaintenance').textContent=close?'Mark out of service':'Return to service';
+      $('serviceHelp').textContent=close?'Keep this water and its forecasts. Soaks and guest logging stop. If circulation or UV also stopped, record that in Settings → Operating conditions.':'Reopen soaking and guest logging without starting a new fill. Check your equipment settings separately.';
+    }
     product($('serviceProduct'),select.value);
     if(!add.hidden)$('saveMaintenance').textContent=count?'Save '+(count+1)+' service items':'Save maintenance';
   }
@@ -301,7 +307,9 @@ function setupServiceDashboard(){
       '<p class="help">Installed · <strong>'+esc(installedLabel)+'</strong></p>'+
       filterHistory(life,$('filterHistory')?.open)+
       (drainedAt(events)?'<button type="button" class="primary" data-service-log="water_change_full">Start new fill</button>':
-        '<div class="service-tasks">'+items.map(row).join('')+'</div><button type="button" class="secondary" data-drain>Mark spa as drained</button>')+
+        '<div class="service-tasks">'+items.map(row).join('')+'</div>'+
+        (filledOutAt(events)?'<button type="button" class="primary" data-status="spa_online">Return to service</button>':'<button type="button" class="secondary" data-status="spa_offline">Out of service · keep water</button>')+
+        '<button type="button" class="secondary" data-drain>Mark spa as drained</button>')+
       '<details><summary>Recent service</summary>'+(recent.map(e=>'<p class="help">'+esc(e.timestamp.slice(0,10))+' · '+esc(activities.get(e.activity)||label(e))+(e.filter_set?' · '+esc(filterDisplayName(e.filter_set)):'')+'</p>').join('')||'<p>No service recorded.</p>')+'</details>';
   }
   let quickSelection=null;
@@ -325,7 +333,7 @@ function setupServiceDashboard(){
   form.addEventListener('reset',()=>{quickSelection=null;heading.textContent='Log service';});
   board.onclick=e=>{
     const button=e.target.closest('button');
-    if(button)openLog(button.hasAttribute('data-drain')?'spa_drained':button.dataset.serviceLog);
+    if(button)openLog(button.hasAttribute('data-drain')?'spa_drained':button.dataset.status||button.dataset.serviceLog);
   };
   const headerLog=$('headerMaintenance').querySelector('button');
   if(headerLog)headerLog.onclick=()=>openLog();
@@ -334,13 +342,20 @@ function setupServiceDashboard(){
   const needsWater=a=>a.startsWith('exposure_')||['water_top_off','water_change_partial'].includes(a);
   const select=$('maintenanceActivity');
   const dryTabs=new Set(['maintenance','history','trends','settings']);
-  const unavailable=[...select.options].filter(o=>needsWater(o.value)||o.value==='spa_drained');
+  const unavailable=[...select.options].filter(o=>needsWater(o.value)||o.value.startsWith('spa_'));
+  $('soakForm').addEventListener('submit',e=>{
+    const events=activeEvents();
+    if(filledOutAt(events)||filledOutAt(events,entryTime(timestamp(e.currentTarget)))){
+      e.preventDefault();e.stopImmediatePropagation();alert('Spa out of service. Check the soak time or return to service first.');
+    }
+  },true);
   function updateDrain(){
-    const drain=drainedAt(activeEvents());
+    const events=activeEvents(),drain=drainedAt(events),closed=!drain&&filledOutAt(events);
     const entering=!!drain&&!document.body.classList.contains('spa-drained');
-    status.hidden=!drain;
+    status.hidden=!drain&&!closed;
+    document.body.classList.toggle('spa-offline',!!closed);
     document.body.classList.toggle('spa-drained',!!drain);
-    for(const b of document.querySelectorAll('.tabs button'))if(!dryTabs.has(b.dataset.tab))b.disabled=!!drain;
+    for(const b of document.querySelectorAll('.tabs button'))if(!dryTabs.has(b.dataset.tab))b.disabled=!!drain||!!closed&&b.dataset.tab==='soak';
     if(entering||!drain&&!$('archiveFill').hidden){
       uiChartsDirty=true;
       $('trendDetail').textContent='';
@@ -353,8 +368,12 @@ function setupServiceDashboard(){
     if(!drain&&$('archiveFill').options.length){$('archiveFill').replaceChildren();delete $('archiveFill').dataset.options;}
     $('tab-trends').querySelector('h2').textContent=drain?'Past fills':'Water trends';
     for(const o of unavailable){
-      o.hidden=!!drain;
-      o.disabled=!!drain||!!$('serviceExtras').children.length;
+      o.hidden=!!drain||o.value==='spa_online'&&!closed||o.value==='spa_offline'&&!!closed;
+      o.disabled=o.hidden||!!$('serviceExtras').children.length;
+    }
+    if(closed){
+      status.innerHTML='<strong>Filled · Out of service</strong><p class="help">Since '+esc(historyDay(closed)+' · '+historyClock(closed))+' · No soaks or guest logging. Reopen in Service.</p>';
+      if(!$('tab-soak').hidden)setTab('maintenance');
     }
     if(!drain)return;
     status.innerHTML='<strong>Drained · Out of service</strong><p class="help">Since '+esc(historyDay(drain)+' · '+historyClock(drain))+'</p>';
@@ -371,7 +390,7 @@ function setupServiceDashboard(){
   const refreshPreparation=setupRefillRecognition(form,select);
   form.addEventListener('submit',e=>{
     const activity=$('maintenanceActivity').value;
-    if((!status.hidden&&select.selectedOptions[0]?.disabled)||(needsWater(activity)&&drainedAt(activeEvents(),entryTime(timestamp(form))))){
+    if((document.body.classList.contains('spa-drained')&&select.selectedOptions[0]?.disabled)||(needsWater(activity)&&drainedAt(activeEvents(),entryTime(timestamp(form))))){
       e.preventDefault();e.stopImmediatePropagation();alert('Spa drained at that time. Log a new full fill first.');
     }
   },true);
@@ -379,7 +398,7 @@ function setupServiceDashboard(){
   render=function(...args){const result=previousRender(...args);updateDrain();refreshPreparation();if(!service.hidden)refreshBoard();return result;};
   const previousTab=setTab;
   setTab=function(tab,...args){
-    if(!status.hidden&&!dryTabs.has(tab))tab='maintenance';
+    if((document.body.classList.contains('spa-drained')&&!dryTabs.has(tab))||(tab==='soak'&&document.body.classList.contains('spa-offline')))tab='maintenance';
     const result=previousTab(tab,...args);
     gear.setAttribute('aria-pressed',String(tab==='settings'));
     if(tab==='maintenance')refreshBoard();
@@ -407,6 +426,8 @@ function setupServiceDashboard(){
   #archiveDates{margin:5px 0 12px}
   #drainStatus{padding:12px 14px;border:1px solid #446671;background:#132a36;border-radius:14px;margin:10px 0;color:#a5f2dc}
   #drainStatus p{margin:5px 0 0}
+  body.app-ui.spa-offline .tabs{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  body.spa-offline [data-tab="soak"],body.spa-offline #tab-soak,body.spa-offline #runningJets{display:none!important}
   #openSettings{width:42px;min-width:42px;min-height:44px;padding:0;margin:0;background:transparent;color:#aadae1;font:24px system-ui;border:none}
   #openSettings[aria-pressed=true]{color:#87efd4;background:#20443f}
   .app-ui .tabs button[data-tab="maintenance"].active{background:#214940!important;color:#a5f2dc!important}

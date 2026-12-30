@@ -204,6 +204,26 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   assert.ok(await page.locator('#openSettings').isVisible());
   await page.locator('[data-tab="history"]').tap();
   assert.match(await page.locator('#history').textContent(),/Spa drained/);
+  const sameFill=await page.evaluate(()=>config.current_fill_cycle_id);
+  for(const action of ['spa_offline','spa_online']){
+    await page.clock.fastForward(120000);
+    await page.reload();
+    await page.locator('[data-tab="maintenance"]').tap();
+    await page.locator('[data-status="'+action+'"]').tap();
+    assert.equal(await page.inputValue('#maintenanceActivity'),action);
+    await page.locator('#saveMaintenance').tap();
+    await page.reload();
+    const closed=action==='spa_offline';
+    assert.equal(await page.locator('#drainStatus').isVisible(),closed);
+    assert.equal(await page.locator('[data-tab="soak"]').isDisabled(),closed);
+    assert.equal(await page.evaluate(()=>config.current_fill_cycle_id),sameFill);
+    assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.type==='water_change').length),2);
+    if(closed){
+      await page.locator('[data-tab="chemistry"]').tap();
+      assert.ok(await page.locator('#tab-chemistry').isVisible());
+      await page.screenshot({path:path.join(root,'artifacts',engine+'-filled-out.png')});
+    }
+  }
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   console.log('PASS: mobile '+engine+' refill → aeration Start → reload → early Finish → pH Trends; no remote writes');
  }finally{await browser.close();}

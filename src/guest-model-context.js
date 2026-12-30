@@ -3,6 +3,21 @@
 const GuestModelContext=(()=>{
  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
  const isDrain=e=>e.type==='maintenance'&&e.activity==='custom'&&e.spa_drained===true;
+ const isService=e=>e.type==='maintenance'&&e.activity==='custom'&&['offline','online'].includes(e.spa_service);
+ // Closing a filled tub isn't a chemistry boundary. Only a later return,
+ // drain or new full fill ends it. A tied closure wins over a return.
+ function filledOutAt(events,at,time){
+  let closed=null,start,end,reset;
+  for(const e of events){
+   const boundary=isDrain(e)||(e.type==='water_change'&&e.full);
+   if(!boundary&&!isService(e))continue;
+   const t=time(e);if(t==null||!(t<=at))continue;
+   if(boundary){if(reset==null||t>reset)reset=t;}
+   else if(e.spa_service==='online'){if(end==null||t>end)end=t;}
+   else if(start==null||t>start){closed=e;start=t;}
+  }
+  return closed&&(reset==null||start>reset)&&(end==null||start>=end)?closed:null;
+ }
  // Compare effective records, not insertion order. A simultaneous full fill wins.
  function drainedAt(events,at,time){
   let drain=null,start,end;
@@ -54,6 +69,7 @@ const GuestModelContext=(()=>{
   // activity is a model input, not free-form notes or repair/audit history.
   if(e.type==='maintenance'&&e.custom_activity==='Standalone jets')v.custom_activity='Standalone jets';
   if(isDrain(e))v.spa_drained=true;
+  if(isService(e))v.spa_service=e.spa_service;
   if(object(e.historical))v.historical=pick(e.historical,['status','import_id','exclude_from_training']);return v;
  }
  function config(c){
@@ -63,5 +79,5 @@ const GuestModelContext=(()=>{
   if(object(c?.source_water))v.source_water=pick(c.source_water,['schema_version','mode']);
   if(object(c?.refill_settings))v.refill_settings=pick(c.refill_settings,['cya','borates','post_acid_low','post_acid_high','seats','standalone_seats','acid_max_minutes']);return v;
  }
- return Object.freeze({event,profile,config,isDrain,drainedAt});
+ return Object.freeze({event,profile,config,isDrain,drainedAt,isService,filledOutAt});
 })();

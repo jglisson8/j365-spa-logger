@@ -113,7 +113,7 @@ function renderWaterDashboard(panel,context,actions,projections){
  const outlook=document.createElement('section');outlook.id='waterOutlook';
  outlook.innerHTML='<table aria-label="Forecast in Mountain Time"><thead><tr><th scope="col">Outlook</th>'+header+'</tr></thead>'+rows.join('')+'</table>'+(extended?'<small>* Extrapolated</small>':'');
  if(hasValues){
-  addSoakPlanner(outlook,context,chlorine,times);
+  if(!filledOutAt(events,now))addSoakPlanner(outlook,context,chlorine,times);
   outlook.onclick=e=>{
    const row=e.target.closest('[data-outlook]');
    if(!row)return;
