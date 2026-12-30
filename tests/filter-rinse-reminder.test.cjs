@@ -55,5 +55,45 @@ try{
  assert.equal(run("serviceLast('filter_rinse',rows.slice(0,2)).id"),rinse.id,'Old histories without installation still have a reminder');
  w.rows.push(event('unknown-install','filter_swap','Unknown','2026-11-12T15:00'));
  assert.equal(run("serviceLast('filter_rinse',rows).id"),'unknown-install','Do not assign older rinse to an unidentified installation');
+ const task=(day,activity,set,extra={})=>({...event(activity+day,activity,set,'2026-11-'+day+'T12:00'),...extra});
+ const condition=(day,key,value)=>task(day,key,null,{type:'note',operating_condition:{key,value}});
+ w.rows=[
+   task('01','filter_swap','A'),task('01','uv_bulb_replace'),task('01','quartz_sleeve_clean'),
+   task('03','custom',null,{spa_drained:true}),task('04','filter_swap','B'),
+   task('05','filter_clean','A'),task('06','partial',null,{type:'water_change',full:false}),
+   task('07','fill','B',{type:'water_change',full:true,new_fill_cycle_id:'refilled'}),
+   condition('08','uv_enabled',false),condition('10','uv_enabled',true),
+   task('09','filter_swap','A'),task('11','filter_clean','B')
+ ].reverse();
+ const snapshot=JSON.stringify(w.rows);
+ run('write(rows);render()');
+ const due=byId('maintenanceDue').textContent;
+ assert.match(due,/UV bulb replacement: 2026-11-01 · due in 360 days/);
+ assert.match(due,/Quartz sleeve cleaning: 2026-11-01 · due in 358 days/);
+ assert.match(due,/Filter deep clean \(PoolPure Filter\): 2026-11-05 · due in 57 days/);
+ assert.match(byId('nextService').textContent,/PoolPure Filter.*in 27 days/);
+ const status=set=>d.querySelector('[data-filter-life="'+set+'"]').textContent;
+ assert.match(status('A'),/Installed.*5 days.*2026-11-05/);
+ assert.match(status('B'),/Spare.*2 days.*2026-11-11/);
+ assert.equal(run('JSON.stringify(read())'),snapshot);
+ w.rows.push(task('12','filter_swap','B'));
+ run('write(rows);render()');
+ assert.match(status('B'),/Installed.*2 days/);
+ assert.match(byId('nextService').textContent,/Jacuzzi Filter.*in 30 days/);
+ w.rows.push(task('12','filter_replace','B',{timestamp:'2026-11-12T13:00'}));
+ run('write(rows);render()');
+ assert.match(status('B'),/Installed.*0 days/);
+ assert.doesNotMatch(status('B'),/2026-11-11/);
+ assert.match(status('A'),/Spare.*5 days/);
+ const off=condition('10','circulation_enabled',false);
+ w.rows.push(off,condition('12','circulation_enabled',true));
+ run('write(rows);render()');
+ assert.match(status('A'),/Spare.*3 days/);
+ assert.match(byId('maintenanceDue').textContent,/UV bulb replacement: 2026-11-01 · due in 362 days/);
+ w.rows.push({...condition('11','circulation_enabled',false),supersedes_event_id:off.id});
+ run('write(rows);render()');
+ assert.match(status('A'),/Spare.*4 days/);
+ assert.match(byId('maintenanceDue').textContent,/UV bulb replacement: 2026-11-01 · due in 361 days/);
+ assert.equal(run('JSON.stringify(read())'),JSON.stringify(w.rows));
 }finally{dom.window.close();}
 console.log('PASS: installed-set rinse reminder, legacy fallback, off-tub service exclusion and home/maintenance parity');

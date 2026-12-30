@@ -190,6 +190,12 @@ const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.
   await page.locator('#saveMaintenance').tap();
   assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.type==='water_change').length),2);
   assert.equal(await page.evaluate(()=>serviceLast('filter_swap',activeEvents()).filter_set),'B');
+  await page.locator('[data-tab="maintenance"]').tap();
+  await page.locator('#filterHistory summary').tap();
+  assert.match(await page.locator('[data-filter-life="B"]').innerText(),/Installed/);
+  assert.match(await page.locator('[data-filter-life="A"]').innerText(),/Spare/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.screenshot({path:path.join(root,'artifacts',engine+'-filter-history.png')});
   assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.custom_activity==='Shell cleaning').length),2);
   assert.equal(await page.evaluate(()=>activeEvents().filter(e=>e.type==='chemistry').length),1);
   assert.ok(await page.locator('#drainStatus').isHidden());

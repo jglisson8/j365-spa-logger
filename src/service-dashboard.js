@@ -3,16 +3,28 @@ function refillServiceReview(events,at){
   const drain=Number.isFinite(at)&&drainedAt(events,at);
   if(!drain)return {items:[],answers:{}};
   const start=chartTime(drain);
+  // Purging needs water. Accept only the nearest explicit purge within 24h,
+  // never prep attached to a previous fill or an older drain cycle.
+  let boundary=-Infinity,prior=null;
+  for(const e of events){
+    const t=modelTime(e);
+    if(t==null||t>=start||start-t>86400000)continue;
+    if(GuestModelContext.isDrain(e)||(e.type==='water_change'&&e.full))boundary=Math.max(boundary,t);
+    if(e.type==='maintenance'&&e.activity==='custom'&&e.custom_activity===cleaningName('plumbing_purge')&&
+       (!prior||t>modelTime(prior)))prior=e;
+  }
   const items=events.filter(e=>{
     if(e.type!=='maintenance'||GuestModelContext.isDrain(e)||isCondition(e))return false;
     const t=modelTime(e);
     return t!=null&&t>=start&&t<=at;
   }).sort(timelineOrder);
+  const before=prior&&modelTime(prior)>boundary?prior:null;
+  if(before)items.unshift(before);
   const logged=key=>items.some(e=>e.activity==='custom'&&e.custom_activity===cleaningName(key))?'logged':'';
   const installs=items.filter(e=>['filter_swap','filter_replace'].includes(e.activity));
   const latest=installs.at(-1);
   const conflict=latest&&installs.some(e=>modelTime(e)===modelTime(latest)&&e.filter_set!==latest.filter_set);
-  return {items,answers:{
+  return {items,before,answers:{
     fillFilterSet:!conflict&&latest?.filter_set!=='Unknown'?latest?.filter_set:'',
     purgeProduct:logged('plumbing_purge'),shellCleaner:logged('shell_clean')
   }};
@@ -25,7 +37,7 @@ function setupRefillRecognition(form,select){
   form.addEventListener('reset',()=>{manual.clear();panel.hidden=true;panel.replaceChildren();});
   function refresh(){
     if(select.value!=='water_change_full')return;
-    const {items,answers}=refillServiceReview(activeEvents(),entryTime(timestamp(form)));
+    const {items,answers,before}=refillServiceReview(activeEvents(),entryTime(timestamp(form)));
     let changed=false;
     for(const id of fields){
       if(manual.has(id))continue;
@@ -43,9 +55,9 @@ function setupRefillRecognition(form,select){
     const lines=items.map((e,i)=>{
       const what=e.activity==='custom'?label(e):[e.activity.replaceAll('_',' '),e.filter_set&&filterDisplayName(e.filter_set),e.component].filter(Boolean).join(' · ');
       const stamp=i&&modelTime(items[i-1])===modelTime(e)?'':'<small>'+esc(historyDay(e)+' · '+historyClock(e))+'</small>';
-      return '<li>'+stamp+esc(what.charAt(0).toUpperCase()+what.slice(1))+'</li>';
+      return '<li>'+stamp+esc(what.charAt(0).toUpperCase()+what.slice(1))+(e===before?' · Before drain':'')+'</li>';
     });
-    panel.innerHTML=items.length?'<strong>Already logged while drained</strong><ul>'+lines.join('')+'</ul><div class="help">Review the choices below. “Already logged” won’t add another entry.</div>':'';
+    panel.innerHTML=items.length?'<strong>Already logged for this refill</strong><ul>'+lines.join('')+'</ul><div class="help">Review the choices below. “Already logged” won’t add another entry.</div>':'';
   }
   select.addEventListener('change',refresh);
   for(const field of form.querySelectorAll('.date,.time'))field.addEventListener('change',refresh);
@@ -154,6 +166,93 @@ function setupServiceItems(form,select){
 }
 
 // Move existing owner controls, preserving input values, drafts and listeners.
+// Replay only effective records. Clocks count Mountain calendar-day boundaries,
+// as existing reminder settings do, not inferred pump hours.
+function serviceLifecycle(events,now=Date.now()){
+  const sets=new Map(),conditions={},anchors=new Map();
+  function filter(id){
+    if(!id||id==='Unknown')return null;
+    if(!sets.has(id))sets.set(id,{id,days:0});
+    return sets.get(id);
+  }
+  for(const id of ['A','B',...(config?.maintenance?.filter_sets??[])])filter(id);
+  const records=events.filter(e=>e.type==='maintenance'||e.type==='water_change'&&e.full||isCondition(e))
+    .filter(e=>chartTime(e)<=now).sort(timelineOrder);
+  let installed=null,current=null,dry=false,previous=null,wet=0,uv=0;
+  function advance(t){
+    if(previous!==null&&!dry&&conditions.circulation_enabled!==false){
+      const days=SpaTime.calendarDays(previous,t);
+      wet+=days;
+      if(conditions.uv_enabled!==false)uv+=days;
+      if(current)current.days+=days;
+    }
+    previous=t;
+  }
+  function mark(event,clock){return {event,clock};}
+  let lastFill=null;
+  for(const e of records){
+    const t=chartTime(e);
+    advance(t);
+    if(isCondition(e)){
+      const {key,value}=e.operating_condition;conditions[key]=value;continue;
+    }
+    if(GuestModelContext.isDrain(e)){dry=t!==lastFill;continue;}
+    const fill=e.type==='water_change';
+    if(fill){
+      lastFill=t;dry=false;
+      anchors.set('water_change_full',mark(e,0));
+      if(!e.filter_set||e.filter_set===installed?.filter_set)continue;
+    }
+    if(fill||['filter_swap','filter_replace'].includes(e.activity)){
+      installed=e;
+      if(e.activity==='filter_replace'&&filter(e.filter_set))sets.set(e.filter_set,{id:e.filter_set,days:0});
+      current=filter(e.filter_set);
+      if(current)current.first??=mark(e,current.days);
+      anchors.set('filter_swap',mark(e,wet));
+      continue;
+    }
+    const key=e.activity;
+    if(key==='filter_clean'||key==='filter_rinse'){
+      const set=filter(e.filter_set);
+      if(set){
+        set.rinse=mark(e,set.days);
+        if(key==='filter_clean')set.clean=set.rinse;
+        else set.lastRinse=e;
+      }
+    }
+    anchors.set(key,mark(e,key==='uv_bulb_replace'?uv:wet));
+  }
+  advance(now);
+  const items=SERVICE_TASKS.map(([id,title,key,fallback])=>{
+    let anchor=anchors.get(id),clock=id==='uv_bulb_replace'?uv:wet;
+    const perSet=id==='filter_clean'||id==='filter_rinse';
+    if(perSet&&installed){
+      if(current){
+        anchor=(id==='filter_clean'?current.clean:current.rinse)??current.first;
+        clock=current.days;
+      }else anchor=id==='filter_rinse'?anchors.get('filter_swap'):null;
+    }
+    const last=anchor?.event,interval=serviceInterval(key,fallback);
+    const age=!last?null:id==='water_change_full'?SpaTime.calendarDays(last,now):clock-anchor.clock;
+    const name=perSet&&current?title+' ('+filterDisplayName(current.id)+')':title;
+    const basis=perSet&&last&&last.activity!==id?(last.activity==='filter_clean'?'clean':'install'):null;
+    return {id,name,title,last,basis,interval,left:age==null?null:interval-age};
+  });
+  return {sets,current,installed,items};
+}
+
+function filterHistory({sets,current,installed},open){
+  const date=e=>e?esc(e.timestamp.slice(0,10)):'—';
+  const rows=[...sets.values()].map(set=>{
+    const state=set===current?'Installed':!installed||!current?'Location unknown':'Spare';
+    return '<p class="help" data-filter-life="'+esc(set.id)+'"><strong>'+esc(filterDisplayName(set.id))+'</strong> · '+state+
+      '<br>Logged use: '+(set.first?set.days+(set.days===1?' day':' days'):'—')+
+      '<br>Rinsed: '+date(set.lastRinse)+' · Deep cleaned: '+date(set.clean?.event)+'</p>';
+  });
+  return '<details id="filterHistory"'+(open?' open':'')+'><summary>Filter sets</summary>'+rows.join('')+
+    '<p class="help">Use counts installed days while circulating. Swaps retain use; replacement starts a new filter. UV days also exclude UV-off periods.</p></details>';
+}
+
 function setupServiceDashboard(){
   if(typeof window==='undefined'||!document.querySelector||guestPage())return;
   const service=$('tab-maintenance'),form=$('maintenanceForm');
@@ -189,20 +288,18 @@ function setupServiceDashboard(){
   const heading=document.createElement('h3');heading.textContent='Log service';form.before(heading);
   const activities=new Map(SERVICE_TASKS.map(([id,title])=>[id,title]));
   function refreshBoard(){
-    const events=activeEvents(),installed=serviceLast('filter_swap',events);
+    const events=activeEvents(),life=serviceLifecycle(events),{installed,items}=life;
     const installedLabel=installed?.filter_set&&installed.filter_set!=='Unknown'?filterDisplayName(installed.filter_set):'Not recorded';
-    const items=SERVICE_TASKS.map(([id,name,key,fallback])=>{
-      const last=serviceLast(id,events);
-      return {id,name,last,left:last?serviceInterval(key,fallback)-daysSince(last.timestamp):null};
-    }).sort((a,b)=>(a.left??Infinity)-(b.left??Infinity));
-    const row=({id,name,left,last})=>{
+    items.sort((a,b)=>(a.left??Infinity)-(b.left??Infinity));
+    const row=({id,title:name,left,last,basis})=>{
       const due=left===null?'Not recorded':left<0?-left+'d overdue':left===0?'Due today':'In '+left+'d';
-      const date=last?'<small>'+((id==='filter_rinse'&&last.activity!=='filter_rinse')?'Since '+(last.activity==='filter_clean'?'clean':'install'):'Last')+' · '+esc(last.timestamp.slice(0,10))+'</small>':'';
+      const date=last?'<small>'+(basis?'Since '+basis:'Last')+' · '+esc(last.timestamp.slice(0,10))+'</small>':'';
       return '<button type="button" data-service-log="'+id+'"><span>'+esc(name)+date+'</span><span class="'+(left!==null&&left<=0?'service-due':'')+'">'+due+' ›</span></button>';
     };
     const recent=events.filter(e=>['maintenance','water_change','water_top_off'].includes(e.type)&&compareSpa(e,localNow())<=0).sort(timelineOrder).reverse().slice(0,5);
     board.innerHTML='<div class="service-title"><h2>Service</h2><button type="button" class="secondary" data-log-other>Log service</button></div>'+
       '<p class="help">Installed · <strong>'+esc(installedLabel)+'</strong></p>'+
+      filterHistory(life,$('filterHistory')?.open)+
       (drainedAt(events)?'<button type="button" class="primary" data-service-log="water_change_full">Start new fill</button>':
         '<div class="service-tasks">'+items.map(row).join('')+'</div><button type="button" class="secondary" data-drain>Mark spa as drained</button>')+
       '<details><summary>Recent service</summary>'+(recent.map(e=>'<p class="help">'+esc(e.timestamp.slice(0,10))+' · '+esc(activities.get(e.activity)||label(e))+(e.filter_set?' · '+esc(filterDisplayName(e.filter_set)):'')+'</p>').join('')||'<p>No service recorded.</p>')+'</details>';
@@ -217,7 +314,7 @@ function setupServiceDashboard(){
       select.value=activity;
       select.dispatchEvent(new Event('change',{bubbles:true}));
       const installed=serviceLast('filter_swap',activeEvents())?.filter_set;
-      if(activity==='filter_rinse'&&installed&&[...$('filterSet').options].some(o=>o.value===installed))$('filterSet').value=installed;
+      if(['filter_rinse','filter_clean'].includes(activity)&&installed&&[...$('filterSet').options].some(o=>o.value===installed))$('filterSet').value=installed;
       quickSelection=state.signature(form);
       heading.textContent='Log service';
     }else if(activity&&select.value!==activity){
